@@ -37,7 +37,7 @@ ID `1zH7kfHWunkIZUnNV8imqYaBR3KNLhMzzhkR3pUxWe5o`, timezone Asia/Muscat, currenc
 Dates come back from `apiGet` as display strings (e.g. `04 Nov 2026  14:37` or `11/1/2026 12:42:07`); `parseDT` handles several formats — keep it tolerant.
 
 ## Design
-Neo-brutalist: thick 3px outlines, hard offset shadows, condensed uppercase headings (Archivo variable font, `font-stretch` ~62–72%), dark-mode switch (`localStorage` `sp-theme`).
+Pixel / 8-bit: square corners everywhere (no border-radius), 3px outlines, hard offset shadows, pixel fonts (Silkscreen for headings/labels/big numbers via `--px`, Pixelify Sans for body), faint pixel-grid background, segmented progress bars, `steps()` transitions, square-cap icon strokes. Dark-mode switch (`localStorage` `sp-theme`). The pixel overrides live in the `/* ---- pixel style ---- */` block at the end of the `<style>`.
 Palette: French Puce `#540B0E` (ink), Auburn `#9E2A2B` (over budget / danger), Hunyadi Yellow `#E09F3E` (highlights, FAB), Police Blue `#335C67` (primary), Vanilla `#FFF3B0` (paper).
 No `alert/confirm/prompt` — use the bottom sheet and two-tap confirmations. Escape all Sheet values (`esc`) before inserting into HTML.
 
