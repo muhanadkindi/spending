@@ -27,18 +27,24 @@ API functions: `apiGet(k, ranges[])` (display values, trailing blank rows trimme
 
 ## Google Sheet "Expense Tracker"
 ID `1zH7kfHWunkIZUnNV8imqYaBR3KNLhMzzhkR3pUxWe5o`, timezone Asia/Muscat, currency OMR (3 decimals).
-- **Log** — A Date · B Amount · C Merchant · D Category · E Source (`sms`/`app`) · F Account (blank = first account with a monthly amount)
-- **Income** — A Date · B Amount · C From · D Source · E Account (blank = first account without a monthly amount)
+- **Log** — A Date · B Amount · C Merchant · D Category · E Source (`sms`/`app`) · F Account (blank = first account with a monthly amount) · G Pay-back link (`S:<id>` = settled with the Income row holding the same token, `owed` = someone will pay it back)
+- **Income** — A Date · B Amount · C From · D Source · E Account (blank = first account without a monthly amount) · F Pay-back link (`S:<id>` = pays back that Log row, `no` = not a payback)
 - **Budgets** — A Category · B Monthly budget · C Icon key
-- **Accounts** — A Name · B Icon key · C Monthly amount (currently `Allowance` 70, `Main` blank)
+- **Accounts** — A Name · B Icon key · C Monthly amount (currently `Allowance` 70, `Main` blank) · D Card last 4 digits · E Card expiry (shown on the account cards)
 - **Rules** — A keyword · B category (merchant → category learning; app adds a rule when an SMS row's category changes)
 - **Settings** — B1 monthly allowance (kept in sync with the Allowance account), B2/B3 month bounds
 - **Dashboard** — formulas only
 Dates come back from `apiGet` as display strings (e.g. `04 Nov 2026  14:37` or `11/1/2026 12:42:07`); `parseDT` handles several formats — keep it tolerant.
 
 ## Design
-Pixel / 8-bit: square corners everywhere (no border-radius), 3px outlines, hard offset shadows, pixel fonts (Silkscreen for headings/labels/big numbers via `--px`, Pixelify Sans for body), faint pixel-grid background, segmented progress bars, `steps()` transitions, square-cap icon strokes. Dark-mode switch (`localStorage` `sp-theme`). The pixel overrides live in the `/* ---- pixel style ---- */` block at the end of the `<style>`.
-Palette: French Puce `#540B0E` (ink), Auburn `#9E2A2B` (over budget / danger), Hunyadi Yellow `#E09F3E` (highlights, FAB), Police Blue `#335C67` (primary), Vanilla `#FFF3B0` (paper).
+Dark fintech look: near-black background with a purple glow and faint curved lines (`#bg`, drawn by `bgLines()`), Space Grotesk, moderately rounded corners (`--r` 16px cards, `--rb` 12px buttons — not pills), faded decimals on big amounts (`money()`). Dark only (no theme switch).
+- Accent purple `--acc #B987FF` / `--acc2 #8B5CF6`; income `--good`, over budget / danger `--bad`.
+- Category colours: `CAT_COLORS` in Budgets order (`catColor`), checked for colour-blind separation on the dark surface; Other/Uncategorised are grey. Transactions use their category colour for the icon tile and dot.
+- Accounts are bank-style cards (`.acard`, colour from `ACCT_COLORS`); tapping one picks the account in view.
+- Sections: header (menu / search / bell with needs-category count), balance + month, cards, pay-back suggestion, Spending chart (week/month/3 months/year, tap to read a value), month overview tiles, category cards with % and a vertical bar, transactions (Spendings / Incomes).
+
+## Paid back (settle)
+An expense and a transfer-in cancel out: settled expenses count only `amount − payback` (`t.net`), settled income counts only any excess (`i.net`). `suggestions()` asks about recent transfers that are within 20% (or 0.300) of an unsettled purchase from the 60 days before; tapping a transaction or income also lists candidates. The Sheet's own Dashboard formulas don't know about settlement.
 No `alert/confirm/prompt` — use the bottom sheet and two-tap confirmations. Escape all Sheet values (`esc`) before inserting into HTML.
 
 ## "Needs a category" notifications
