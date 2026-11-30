@@ -2,6 +2,9 @@
 const SHEET_ID = '1zH7kfHWunkIZUnNV8imqYaBR3KNLhMzzhkR3pUxWe5o';
 const PAGE_NAME = 'Spending App (page).html'; // the app's page in your Drive (newest copy is used)
 const APP_KEY = 'PUT-YOUR-KEY-HERE';
+// ntfy.sh topic for "needs a category" pushes. Anyone who knows it can read/send, so make it long and random.
+const NTFY_TOPIC = 'PUT-YOUR-TOPIC-HERE';
+const APP_URL = 'https://muhanadkindi.github.io/spending/#todo';
 
 function doGet(e) {
   if (!e || !e.parameter || e.parameter.k !== APP_KEY) {
@@ -86,6 +89,58 @@ function apiDeleteRow(k, sheet, row) {
   if (row < 2) throw new Error('Bad row');
   ss_().getSheetByName(sheet).deleteRow(row);
   return true;
+}
+
+// ---------- "needs a category" notifications ----------
+// A Log row needs a category when it didn't come from the app and its category is blank or "Other".
+// Run setupNotifications() once from the editor: it approves access, remembers today's backlog
+// (no flood of old pushes) and checks every 5 minutes after that.
+function setupNotifications() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'checkUncategorised') ScriptApp.deleteTrigger(t);
+  });
+  checkUncategorised_(true);
+  ScriptApp.newTrigger('checkUncategorised').timeBased().everyMinutes(5).create();
+  ntfy_('Notifications on', 'You will get a push when a purchase needs a category.');
+}
+
+function checkUncategorised() { checkUncategorised_(false); }
+
+function checkUncategorised_(silent) {
+  const sh = ss_().getSheetByName('Log');
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return;
+  const rows = sh.getRange(2, 1, n, 5).getDisplayValues();
+  const props = PropertiesService.getScriptProperties();
+  const seen = JSON.parse(props.getProperty('uncatSeen') || '[]');
+  const known = {}; seen.forEach(function (id) { known[id] = 1; });
+  const fresh = [];
+  rows.forEach(function (r) {
+    const cat = String(r[3]).trim();
+    if (!r[0] || r[1] === '' || String(r[4]).trim() === 'app' || (cat && cat !== 'Other')) return;
+    const id = r[0] + '|' + r[1] + '|' + r[2];
+    if (known[id]) return;
+    known[id] = 1; seen.push(id); fresh.push(r);
+  });
+  if (!fresh.length) return;
+  props.setProperty('uncatSeen', JSON.stringify(seen.slice(-400)));
+  if (silent) return;
+  if (fresh.length <= 3) {
+    fresh.forEach(function (r) { ntfy_('Needs a category: ' + r[1] + ' OMR', (r[2] || 'Unknown merchant') + '\n' + r[0]); });
+  } else {
+    ntfy_(fresh.length + ' purchases need a category', fresh.map(function (r) { return r[1] + ' · ' + (r[2] || '?'); }).join('\n'));
+  }
+}
+
+function ntfy_(title, message) {
+  if (!NTFY_TOPIC || NTFY_TOPIC === 'PUT-YOUR-TOPIC-HERE') throw new Error('Set NTFY_TOPIC first');
+  UrlFetchApp.fetch('https://ntfy.sh/' + encodeURIComponent(NTFY_TOPIC), {
+    method: 'post',
+    payload: Utilities.newBlob(message, 'text/plain; charset=utf-8').getBytes(),
+    contentType: 'text/plain; charset=utf-8',
+    headers: { Title: title.replace(/[^\x20-\x7E]/g, ''), Tags: 'label', Click: APP_URL },
+    muteHttpExceptions: true
+  });
 }
 
 // Run once from the editor to approve access, then deploy.

@@ -41,6 +41,11 @@ Pixel / 8-bit: square corners everywhere (no border-radius), 3px outlines, hard 
 Palette: French Puce `#540B0E` (ink), Auburn `#9E2A2B` (over budget / danger), Hunyadi Yellow `#E09F3E` (highlights, FAB), Police Blue `#335C67` (primary), Vanilla `#FFF3B0` (paper).
 No `alert/confirm/prompt` — use the bottom sheet and two-tap confirmations. Escape all Sheet values (`esc`) before inserting into HTML.
 
+## "Needs a category" notifications
+- A Log row needs a category when Source isn't `app` and Category is blank or `Other`.
+- `apps-script/Code.gs`: `setupNotifications()` (run once from the editor) installs a 5-minute trigger for `checkUncategorised`, which pushes new rows to ntfy.sh topic `NTFY_TOPIC` (keep the real topic out of the repo, like `APP_KEY`). Already-notified rows are remembered in Script Properties `uncatSeen` (date|amount|merchant).
+- Tapping a push opens `index.html#todo`, which filters Transactions to rows that need a category. The app also shows a red "needs a category" banner under the hero.
+
 ## Changing things
 - Front-end change: edit `index.html`, commit, push to `main` → GitHub Pages updates in ~1 min. No redeploy.
 - Script change: edit `apps-script/Code.gs`, paste into the Apps Script editor (keep the real key), then Deploy → Manage deployments → ✏️ → New version (keeps the same URL).

@@ -194,6 +194,9 @@ body::before{content:'';position:fixed;left:0;right:0;top:0;height:env(safe-area
 .hero .meta span{background:var(--van);color:var(--puce);border-color:var(--puce)}
 html[data-theme=dark] .hero,html[data-theme=dark] .sc.on{border-color:var(--van)}
 
+/* needs-category banner */
+.todo{display:block;width:100%;text-align:left;margin:18px 0 0;padding:12px 14px;border:var(--b);background:var(--mag);color:var(--van);box-shadow:var(--sh);
+  font-family:var(--px);font-size:13px;text-transform:uppercase}
 /* ---- pixel style ---- */
 :root{--px:"Silkscreen","Pixelify Sans",ui-monospace,monospace;--step:steps(4,end)}
 *{border-radius:0!important}
@@ -302,6 +305,8 @@ const acctObj = n => S.accounts.find(x => x.name === n);
 function picker(keys, sel){ return '<div class="picker">' + keys.map(k => '<button class="pk' + (k === sel ? ' on' : '') + '" data-a="pick" data-k="' + k + '" aria-label="' + k + '">' + svg(k) + '</button>').join('') + '</div>'; }
 const picked = () => { const p = document.querySelector('#sheet .pk.on'); return p ? p.dataset.k : ''; };
 
+const UNC = 'Needs category';
+const needsCat = t => t.src !== 'app' && (!t.cat || t.cat === 'Other');
 const S = { month:null, tx:[], inc:[], budgets:[], allowance:0, rawCats:[], rawAcct:[], rawIncAcct:[], accounts:[], filter:null, scope:undefined, view:'month', ready:false, error:null, loadedAt:0 };
 
 /* ---------- data: Apps Script (home-screen app) or Claude connector (artifact) ---------- */
@@ -525,6 +530,8 @@ function render(){
     (c.useB && c.budgeted > 0 ? '<span>Budgeted ' + esc(fmt(c.budgeted)) + (T > 0 ? ' · ' + esc(fmt(T - c.budgeted)) + ' unassigned' : '') + '</span>' : '') +
     '</div></section>';
 
+  const todo = S.tx.filter(t => needsCat(t) && (!S.scope || acctOf(t) === S.scope)).length;
+  if (todo) html += '<button class="todo press" data-a="todo">⚑ ' + todo + (todo === 1 ? ' purchase needs' : ' purchases need') + ' a category →</button>';
   html += '<h2><span>Categories</span></h2><div class="cats box">';
   const shown = c.useB ? c.cats : c.cats.filter(k => k.spent > 0).sort((a, b) => b.spent - a.spent);
   if (!shown.length) html += '<div class="empty">No spending here this month.</div>';
@@ -552,7 +559,7 @@ function render(){
   html += '</div><button class="addcat press" data-a="addacct">+ Add account</button>';
 
   let list = S.view === 'all' ? S.tx.slice() : c.tx.slice();
-  if (S.filter) list = list.filter(t => (t.cat || 'Uncategorised') === S.filter);
+  if (S.filter) list = S.filter === UNC ? S.tx.filter(needsCat) : list.filter(t => (t.cat || 'Uncategorised') === S.filter);
   if (S.scope) list = list.filter(t => acctOf(t) === S.scope);
   html += '<h2><span>Transactions · ' + list.length + '</span><span class="seg"><button class="' + (S.view !== 'all' ? 'on' : '') + '" data-a="view" data-v="month">Month</button><button class="' + (S.view === 'all' ? 'on' : '') + '" data-a="view" data-v="all">All</button></span></h2>';
   if (S.filter) html += '<div class="chips"><button class="chip" data-a="clearfilter">' + esc(S.filter) + ' ✕</button></div>';
@@ -716,6 +723,7 @@ document.addEventListener('click', ev => {
   }
   if (a === 'budget') { ev.stopPropagation(); return sheetBudget(el.dataset.n); }
   if (a === 'filter') { S.filter = (S.filter === el.dataset.n) ? null : el.dataset.n; return render(); }
+  if (a === 'todo') { S.filter = UNC; render(); const h = $('.txs'); if (h) h.previousElementSibling.scrollIntoView({ behavior:'smooth' }); return; }
   if (a === 'clearfilter') { S.filter = null; return render(); }
   if (a === 'prev' || a === 'next') { const m = monthsList(); const i = m.indexOf(S.month) + (a === 'next' ? 1 : -1); if (m[i]) { S.month = m[i]; S.filter = null; render(); } return; }
   if (a === 'connect') {
@@ -778,7 +786,9 @@ $('#fab').addEventListener('click', () => sheetTx(0));
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeSheet(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.ready && Date.now() - S.loadedAt > 30000) load(); });
 
-if (WEB && !CFG) render(); else load();
+const jumpTodo = location.hash === '#todo';
+if (jumpTodo) { S.filter = UNC; history.replaceState(null, '', location.pathname + location.search); }
+if (WEB && !CFG) render(); else load().then(() => { const h = jumpTodo && $('.txs'); if (h) h.previousElementSibling.scrollIntoView(); });
 </script>
 </body>
 </html>
