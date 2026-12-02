@@ -52,6 +52,12 @@ No `alert/confirm/prompt` — use the bottom sheet and two-tap confirmations. Es
 - `apps-script/Code.gs`: `setupNotifications()` (run once from the editor) installs a 5-minute trigger for `checkUncategorised`, which pushes new rows to ntfy.sh topic `NTFY_TOPIC` (keep the real topic out of the repo, like `APP_KEY`). Already-notified rows are remembered in Script Properties `uncatSeen` (date|amount|merchant).
 - Tapping a push opens `index.html#todo`, which filters Transactions to rows that need a category. The app also shows a red "needs a category" banner under the hero.
 
+## Offline
+- `sw.js` (service worker) caches the app files so the home-screen app opens without internet; app files are network-first, so pushes to `main` still arrive. Bump `CACHE` in `sw.js` if you add files to `SHELL`.
+- `index.html` keeps the last loaded Sheet data in `localStorage` `sp-data` and shows it at start and while offline (amber "Offline" bar). It reloads on the `online` event, on returning to the app, and every 20 s while offline.
+- New transactions added offline go into `localStorage` `sp-queue` (shown as "Not synced") and are sent by `flushQueue()` after the next successful load; rows already in the Sheet are skipped. Other edits need a connection.
+- The bank-SMS Shortcut is separate: if the phone is offline when an SMS arrives, the Shortcut's request fails and that purchase isn't logged.
+
 ## Changing things
 - Front-end change: edit `index.html`, commit, push to `main` → GitHub Pages updates in ~1 min. No redeploy.
 - Script change: edit `apps-script/Code.gs`, paste into the Apps Script editor (keep the real key), then Deploy → Manage deployments → ✏️ → New version (keeps the same URL).

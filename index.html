@@ -47,6 +47,10 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .hdr .ttl{flex:1;font-size:17px;font-weight:600;letter-spacing:-.01em}
 .rb{width:46px;height:46px;border-radius:var(--rb);background:rgba(255,255,255,.06);border:1px solid var(--line);display:grid;place-items:center;position:relative;flex:none;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .rb .dot{position:absolute;top:7px;right:7px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--acc);color:#1A0F2E;font-size:10.5px;font-weight:700;display:grid;place-items:center;border:2px solid var(--bg)}
+.offl{display:flex;align-items:center;gap:8px;margin:-8px 0 18px;padding:9px 12px;border-radius:var(--rb);background:rgba(201,138,38,.12);border:1px solid rgba(201,138,38,.35);color:#E8B25C;font-size:13px;font-weight:500}
+.offl i{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.offl button{margin-left:auto;font-weight:600;text-decoration:underline}
+.tag.wait{background:rgba(201,138,38,.2);color:#E8B25C}
 .search{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border-radius:var(--rb);background:var(--card);border:1px solid var(--line2);margin:-8px 0 20px}
 .search input{flex:1;min-width:0;background:none;border:0;outline:none;color:var(--ink);font-size:16px}
 .search input::placeholder{color:var(--dim)}
@@ -333,7 +337,7 @@ async function webApi(fn, args, cfg){
   let r;
   try {
     r = await fetch(cfg.url, { method:'POST', redirect:'follow', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify({ k:cfg.key, fn, args }) });
-  } catch (e) { throw new Error('Can’t reach your script. Check your connection.'); }
+  } catch (e) { const er = new Error('Can’t reach your script. Check your connection.'); er.offline = true; throw er; }
   let j; try { j = await r.json(); } catch (e) { throw new Error('The script didn’t answer with data — has the new version been deployed?'); }
   if (!j || !j.ok) throw new Error((j && j.error) || 'Script error');
   return j.result;
@@ -405,30 +409,77 @@ function nowLocal(){ const t = new Date(); return t.getFullYear() + '-' + pad(t.
 const curMonth = () => { const t = new Date(); return t.getFullYear() + '-' + pad(t.getMonth()+1); };
 
 /* ---------- load ---------- */
-async function load(){
+const RANGES = ['Log!A2:G3000', 'Income!A2:F1500', 'Budgets!A2:C80', 'Settings!B1', 'Accounts!A2:E40'];
+function ingest(raw){
+  const [log, inc, bud, set, acc] = raw;
+  S.tx = []; S.rawCats = []; S.rawAcct = []; S.rawIncAcct = [];
+  S.accounts = acc.filter(r => r && r[0]).map(r => ({ name:String(r[0]).trim(), icon:r[1] || '', monthly:num(r[2]), last4:String(r[3] || '').trim(), exp:String(r[4] || '').trim() }));
+  log.forEach((r, i) => {
+    S.rawCats[i] = (r && r[3]) || ''; S.rawAcct[i] = (r && r[5]) || '';
+    if (!r || !r[0] || r[1] === undefined || r[1] === '') return;
+    const dt = parseDT(r[0]); if (!dt) return;
+    S.tx.push({ row:i+2, dt, amount:num(r[1]), merchant:r[2] || '', cat:r[3] || '', src:r[4] || '', acct:r[5] || '', link:String(r[6] || '').trim() });
+  });
+  S.inc = [];
+  inc.forEach((r, i) => { S.rawIncAcct[i] = (r && r[4]) || ''; if (!r || !r[0]) return; const dt = parseDT(r[0]); if (dt) S.inc.push({ row:i+2, dt, amount:num(r[1]), from:r[2] || '', src:r[3] || '', acct:r[4] || '', link:String(r[5] || '').trim() }); });
+  S.budgets = bud.filter(r => r && r[0]).map(r => ({ name:String(r[0]).trim(), budget:num(r[1]), icon:r[2] || '' }));
+  S.allowance = num(set && set[0] && set[0][0]);
+  queue().forEach((q, k) => {   // purchases added offline, not yet in the Sheet
+    const v = q.values[0], dt = parseDT(v[0]); if (!dt) return;
+    S.tx.push({ row:-(k + 1), pending:true, dt, amount:num(v[1]), merchant:v[2] || '', cat:v[3] || '', src:'app', acct:v[5] || '', link:'' });
+  });
+  pairUp();
+  if (!S.month) S.month = curMonth();
+  if (S.scope === undefined || (S.scope && !acctObj(S.scope) && !S.tx.some(t => acctOf(t) === S.scope))) S.scope = S.accounts.some(a => a.monthly > 0) ? defAcct() : null;
+  S.ready = true;
+}
+const isNet = e => (e && e.offline) || !navigator.onLine;
+let loading = null;
+function load(){ return loading || (loading = load_().finally(() => { loading = null; })); }
+async function load_(){
   S.error = null;
   try {
-    const [log, inc, bud, set, acc] = await getMany(['Log!A2:G3000', 'Income!A2:F1500', 'Budgets!A2:C80', 'Settings!B1', 'Accounts!A2:E40']);
-    S.tx = []; S.rawCats = []; S.rawAcct = []; S.rawIncAcct = [];
-    S.accounts = acc.filter(r => r && r[0]).map(r => ({ name:String(r[0]).trim(), icon:r[1] || '', monthly:num(r[2]), last4:String(r[3] || '').trim(), exp:String(r[4] || '').trim() }));
-    log.forEach((r, i) => {
-      S.rawCats[i] = (r && r[3]) || ''; S.rawAcct[i] = (r && r[5]) || '';
-      if (!r || !r[0] || r[1] === undefined || r[1] === '') return;
-      const dt = parseDT(r[0]); if (!dt) return;
-      S.tx.push({ row:i+2, dt, amount:num(r[1]), merchant:r[2] || '', cat:r[3] || '', src:r[4] || '', acct:r[5] || '', link:String(r[6] || '').trim() });
-    });
-    S.inc = [];
-    inc.forEach((r, i) => { S.rawIncAcct[i] = (r && r[4]) || ''; if (!r || !r[0]) return; const dt = parseDT(r[0]); if (dt) S.inc.push({ row:i+2, dt, amount:num(r[1]), from:r[2] || '', src:r[3] || '', acct:r[4] || '', link:String(r[5] || '').trim() }); });
-    S.budgets = bud.filter(r => r && r[0]).map(r => ({ name:String(r[0]).trim(), budget:num(r[1]), icon:r[2] || '' }));
-    S.allowance = num(set && set[0] && set[0][0]);
-    pairUp();
-    if (!S.month) S.month = curMonth();
-    if (S.scope === undefined || (S.scope && !acctObj(S.scope) && !S.tx.some(t => acctOf(t) === S.scope))) S.scope = S.accounts.some(a => a.monthly > 0) ? defAcct() : null;
-    S.ready = true; S.loadedAt = Date.now();
+    const raw = await getMany(RANGES);
+    ingest(raw);
+    S.offline = false; S.loadedAt = S.syncedAt = Date.now();
+    try { localStorage.setItem('sp-data', JSON.stringify({ at:S.syncedAt, raw })); } catch (e) {}
   } catch (e) {
-    S.error = e;
+    if (S.ready && isNet(e)) S.offline = true; else S.error = e;
   }
   render();
+  if (!S.offline && !S.error && queue().length) flushQueue();
+}
+function loadCached(){
+  try {
+    const c = JSON.parse(localStorage.getItem('sp-data') || 'null');
+    if (c && c.raw) { ingest(c.raw); S.syncedAt = c.at; render(); }
+  } catch (e) {}
+}
+
+/* ---------- offline queue: purchases added without internet are sent when back online ---------- */
+function queue(){ try { return JSON.parse(localStorage.getItem('sp-queue') || '[]'); } catch (e) { return []; } }
+function setQueue(q){ try { localStorage.setItem('sp-queue', JSON.stringify(q)); } catch (e) {} }
+let flushing = false;
+async function flushQueue(){
+  if (flushing || !navigator.onLine) return;
+  const q = queue(); if (!q.length) return;
+  flushing = true; let sent = 0;
+  try {
+    for (const item of q.slice()) {
+      const v = item.values[0];
+      // skip if it already reached the Sheet (e.g. the answer got lost on a bad connection)
+      const there = S.tx.some(t => !t.pending && t.src === 'app' && t.dt.local === (parseDT(v[0]) || {}).local && Math.abs(t.amount - num(v[1])) < 0.0005 && t.merchant === v[2]);
+      if (!there) await addV(item.range, item.values);
+      setQueue(queue().filter(x => x.id !== item.id)); sent++;
+    }
+  } catch (e) {}
+  flushing = false;
+  if (sent) { toast(sent === 1 ? 'Synced 1 offline purchase' : 'Synced ' + sent + ' offline purchases'); await load(); }
+}
+function syncAgo(){
+  if (!S.syncedAt) return '';
+  const m = Math.round((Date.now() - S.syncedAt) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : new Date(S.syncedAt).toLocaleString('en-GB', { weekday:'short', hour:'2-digit', minute:'2-digit' });
 }
 
 /* ---------- paid back: an expense and a transfer-in cancel out ---------- */
@@ -633,6 +684,8 @@ function render(){
   html += '<div class="hdr"><button class="rb press" data-a="menu" aria-label="Menu">' + ui('menu') + '</button><div class="ttl">Spending</div>' +
     '<button class="rb press" data-a="search" aria-label="Search">' + ui('search') + '</button>' +
     '<button class="rb press" data-a="todo" aria-label="' + todo + ' purchases need a category">' + ui('bell') + (todo ? '<span class="dot num">' + todo + '</span>' : '') + '</button></div>';
+  const qn = queue().length;
+  if (S.offline || qn) html += '<div class="offl"><i></i>' + (S.offline ? 'Offline · showing data from ' + esc(syncAgo()) : 'Back online · syncing…') + (qn ? ' · ' + qn + ' waiting to sync' : '') + (S.offline ? '<button data-a="retry">Retry</button>' : '') + '</div>';
   if (S.searching) html += '<label class="search">' + ui('search') + '<input id="q" type="search" placeholder="Merchant, category or amount" value="' + esc(S.q) + '" autocomplete="off"><button data-a="search-x" aria-label="Close search">' + ui('x') + '</button></label>';
 
   // balance
@@ -767,7 +820,7 @@ function txHtml(c){
 function curDay(off){ const t = new Date(Date.now() + (off || 0) * DAY); return t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()); }
 function txRow(t){
   const cat = t.cat || 'Uncategorised', col = catColor(cat);
-  const tag = t.pair ? '<span class="tag ok">Settled</span>' : t.link === 'owed' ? '<span class="tag owe">Owed</span>' : '';
+  const tag = t.pending ? '<span class="tag wait">Not synced</span>' : t.pair ? '<span class="tag ok">Settled</span>' : t.link === 'owed' ? '<span class="tag owe">Owed</span>' : '';
   return '<button class="tx' + (t.pair ? ' done' : '') + '" data-a="tx" data-r="' + t.row + '" style="--c:' + col + '">' + ic(catIcon(t.cat || 'Other'), col) +
     '<div class="l"><div class="m">' + esc(t.merchant || 'Unnamed') + tag + '</div><div class="c"><i></i>' + esc(cat) + ' · ' + esc(acctOf(t)) + ' · ' + esc(t.dt.time) + '</div></div>' +
     '<div class="a num"><span class="v">-' + esc(fmt(t.amount)) + '</span>' + (t.pair ? '<small>+' + esc(fmt(t.pair.amount)) + ' back</small>' : '') + '</div></button>';
@@ -791,6 +844,7 @@ const catOptions = sel => {
   return names.map(n => '<option' + (n === sel ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
 };
 async function guard(label, fn){
+  if (!navigator.onLine) { toast('You’re offline — try again when you’re connected', 3000); return; }
   toast(label + '…', 8000);
   try { await fn(); closeSheet(); await load(); toast('Saved'); }
   catch (e) { toast('Couldn’t save: ' + String(e && e.message || e).slice(0, 80), 4000); await load(); }
@@ -985,9 +1039,9 @@ document.addEventListener('click', ev => {
     if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = 'Tap again to disconnect'; return; }
     try { localStorage.removeItem('sp-cfg'); } catch (e) {} CFG = null; closeSheet(); return render();
   }
-  if (a === 'retry') { closeSheet(); S.ready = false; render(); return load(); }
+  if (a === 'retry') { closeSheet(); if (!S.offline) { S.ready = false; render(); } return load(); }
   if (a === 'addcat') return sheetAddCat();
-  if (a === 'tx') return sheetTx(+el.dataset.r);
+  if (a === 'tx') { if (+el.dataset.r < 0) return toast('Waiting for internet — you can edit it once it’s synced', 3000); return sheetTx(+el.dataset.r); }
   if (a === 'inc') return sheetInc(+el.dataset.r);
   if (a === 'close') return closeSheet();
 
@@ -1028,7 +1082,14 @@ document.addEventListener('click', ev => {
     const row = el.dataset.r ? +el.dataset.r : 0;
     const amount = num($('#a').value); if (!(amount > 0)) { toast('Enter an amount'); return $('#a').focus(); }
     const cat = $('#c').value, merchant = $('#m').value.trim(), d = $('#d').value || nowLocal(), acct = ($('#sheet .sel .on') || {dataset:{n:defAcct()}}).dataset.n;
-    if (!row) return guard('Adding', () => addV('Log!A:F', [[toCell(d), amount, merchant || 'Cash', cat, 'app', acct]]));
+    if (!row) {
+      const item = { id:Date.now().toString(36), range:'Log!A:F', values:[[toCell(d), amount, merchant || 'Cash', cat, 'app', acct]] };
+      const offlineAdd = () => { setQueue(queue().concat([item])); closeSheet(); S.offline = true; loadCached(); toast('Saved on your phone — it’ll sync when you’re online', 3200); };
+      if (!navigator.onLine) return offlineAdd();
+      toast('Adding…', 8000);
+      return addV(item.range, item.values).then(() => { closeSheet(); toast('Saved'); return load(); },
+        e => isNet(e) ? offlineAdd() : toast('Couldn’t save: ' + String(e && e.message || e).slice(0, 80), 4000));
+    }
     const t = S.tx.find(x => x.row === row);
     return guard('Saving', async () => {
       await verifyRow(t);
@@ -1050,13 +1111,17 @@ document.addEventListener('keydown', ev => {
 document.addEventListener('pointermove', ev => { if (ev.target.closest('#chart')) chartHover(ev); else chartLeave(); });
 document.addEventListener('pointerdown', ev => { if (ev.target.closest('#chart')) chartHover(ev); });
 $('#fab').addEventListener('click', () => sheetTx(0));
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S.ready && Date.now() - S.loadedAt > 30000) load(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.ready && (S.offline || queue().length || Date.now() - S.loadedAt > 30000)) load(); });
+window.addEventListener('online', () => { if (S.ready || CFG) load(); });
+window.addEventListener('offline', () => { if (S.ready) { S.offline = true; render(); } });
+setInterval(() => { if (!document.hidden && (S.offline || queue().length) && navigator.onLine) load(); }, 20000);
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 bgLines();
 try { S.range = localStorage.getItem('sp-range') || 'month'; } catch (e) {}
 const jumpTodo = location.hash === '#todo';
 if (jumpTodo) { S.filter = UNC; history.replaceState(null, '', location.pathname + location.search); }
-if (WEB && !CFG) render(); else load().then(() => { if (jumpTodo) { const h = $('#txsec'); if (h) h.scrollIntoView(); } });
+if (WEB && !CFG) render(); else (loadCached(), load()).then(() => { if (jumpTodo) { const h = $('#txsec'); if (h) h.scrollIntoView(); } });
 </script>
 </body>
 </html>
