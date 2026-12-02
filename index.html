@@ -314,7 +314,7 @@ const picked = () => { const p = document.querySelector('#sheet .pk.on'); return
 
 const UNC = 'Needs category';
 const needsCat = t => t.src !== 'app' && (!t.cat || t.cat === 'Other');
-const S = { month:null, tx:[], inc:[], budgets:[], allowance:0, rawCats:[], rawAcct:[], rawIncAcct:[], accounts:[], filter:null, scope:undefined, view:'month', kind:'exp', range:'month', q:'', searching:false, limit:0, sugSkip:{}, ready:false, error:null, loadedAt:0 };
+const S = { month:null, tx:[], inc:[], budgets:[], allowance:0, rawCats:[], rawAcct:[], rawIncAcct:[], accounts:[], filter:null, scope:undefined, view:'month', kind:'all', range:'month', q:'', searching:false, limit:0, sugSkip:{}, ready:false, error:null, loadedAt:0 };
 
 /* ---------- data: Apps Script (home-screen app) or Claude connector (artifact) ---------- */
 const APP_KEY = '';
@@ -716,7 +716,7 @@ function render(){
   const sug = suggestions();
   if (sug.length) {
     const s = sug[0], k = (S.sugSkip[s.i.row] || 0) % s.c.length, t = s.c[k];
-    html += '<div class="sug"><div class="q">You got <b class="num">+' + esc(fmt(s.i.amount)) + '</b>' + (s.i.from ? ' from <b>' + esc(s.i.from) + '</b>' : '') + ' on ' + esc(dLabel(s.i.dt)) +
+    html += '<div class="sug"><div class="q">You got <b class="num">+' + esc(fmt(s.i.amount)) + '</b>' + (s.i.from ? ' from <b>' + esc(s.i.from) + '</b>' : '') + ' on ' + esc(dLabel(s.i.dt)) + (S.scope && incAcctOf(s.i) !== S.scope ? ' (to ' + esc(incAcctOf(s.i)) + ')' : '') +
       '. Is it paying back <b>' + esc(t.merchant || 'Unnamed') + '</b> <span class="num">(' + esc(fmt(t.amount)) + ', ' + esc(dLabel(t.dt)) + ')</span>?</div>' +
       '<div class="btns"><button class="btn good sm press" data-a="settle" data-r="' + t.row + '" data-i="' + s.i.row + '">Yes, settle</button>' +
       (s.c.length > 1 ? '<button class="btn sm press" data-a="sug-next" data-i="' + s.i.row + '">Another (' + (k + 1) + '/' + s.c.length + ')</button>' : '') +
@@ -779,40 +779,46 @@ function overviewHtml(c, T, left){
   return h + '</div></div>';
 }
 
+// A transfer-in belongs to a card's view if it landed there, pays back one of its purchases, or could.
+const incShown = i => incInScope(i) || (i.pair ? inScope(i.pair) : freeInc(i) && expFor(i, true).some(inScope));
 function txHtml(c){
   c = c || compute();
   const q = S.searching ? S.q.trim().toLowerCase() : '';
-  const isInc = S.kind === 'inc';
+  const kind = S.filter ? 'exp' : S.kind;   // category / needs-category / owed filters are about spending
   const allTime = S.view === 'all' || q || S.filter === UNC || S.filter === 'owed';
-  let list;
-  if (isInc) {
-    list = S.inc.filter(i => (incInScope(i) || (i.pair && inScope(i.pair))) && (allTime || i.dt.key === S.month));
-    if (q) list = list.filter(i => (i.from + ' ' + fmt(i.amount) + ' ' + (i.pair ? i.pair.merchant : '')).toLowerCase().indexOf(q) >= 0);
-  } else {
-    list = S.tx.filter(t => inScope(t) && (allTime || t.dt.key === S.month));
-    if (S.filter === UNC) list = list.filter(needsCat);
-    else if (S.filter === 'owed') list = list.filter(t => t.link === 'owed' && !t.pair);
-    else if (S.filter) list = list.filter(t => (t.cat || 'Uncategorised') === S.filter);
-    if (q) list = list.filter(t => (t.merchant + ' ' + (t.cat || 'Uncategorised') + ' ' + fmt(t.amount) + ' ' + acctOf(t)).toLowerCase().indexOf(q) >= 0);
+  let out = [], inn = [];
+  if (kind !== 'inc') {
+    out = S.tx.filter(t => inScope(t) && (allTime || t.dt.key === S.month));
+    if (S.filter === UNC) out = out.filter(needsCat);
+    else if (S.filter === 'owed') out = out.filter(t => t.link === 'owed' && !t.pair);
+    else if (S.filter) out = out.filter(t => (t.cat || 'Uncategorised') === S.filter);
+    if (q) out = out.filter(t => (t.merchant + ' ' + (t.cat || 'Uncategorised') + ' ' + fmt(t.amount) + ' ' + acctOf(t)).toLowerCase().indexOf(q) >= 0);
   }
-  list.sort((a, b) => b.dt.ts - a.dt.ts);
-  const total = list.reduce((a, x) => a + x.net, 0);
-  let h = '<div class="sh"><h2>Transactions</h2><span class="r num">' + list.length + ' · ' + esc(fmt(total)) + '</span></div>' +
-    '<div class="sh" style="margin-bottom:10px"><div class="under" style="margin:0"><button class="' + (!isInc ? 'on' : '') + '" data-a="kind" data-v="exp">Spendings</button><button class="' + (isInc ? 'on' : '') + '" data-a="kind" data-v="inc">Incomes</button></div>' +
+  if (kind !== 'exp') {
+    inn = S.inc.filter(i => incShown(i) && (allTime || i.dt.key === S.month));
+    if (q) inn = inn.filter(i => (i.from + ' ' + fmt(i.amount) + ' ' + (i.pair ? i.pair.merchant : '')).toLowerCase().indexOf(q) >= 0);
+  }
+  inn.forEach(i => { i.isInc = true; });
+  const list = out.concat(inn).sort((a, b) => b.dt.ts - a.dt.ts);
+  const sOut = out.reduce((a, x) => a + x.net, 0), sIn = inn.reduce((a, x) => a + x.amount, 0);
+  const sum = [out.length || kind === 'exp' ? '-' + fmt(sOut) : '', inn.length || kind === 'inc' ? '+' + fmt(sIn) : ''].filter(Boolean).join(' · ');
+  const K = [['all', 'All'], ['exp', 'Spendings'], ['inc', 'Incomes']];
+  let h = '<div class="sh"><h2>Transactions</h2><span class="r num">' + esc(sum) + '</span></div>' +
+    '<div class="sh" style="margin-bottom:10px"><div class="under" style="margin:0">' + K.map(k => '<button class="' + (kind === k[0] ? 'on' : '') + '" data-a="kind" data-v="' + k[0] + '">' + k[1] + '</button>').join('') + '</div>' +
     '<div class="tabs"><button class="tab' + (S.view !== 'all' ? ' on' : '') + '" data-a="view" data-v="month">Month</button><button class="tab' + (S.view === 'all' ? ' on' : '') + '" data-a="view" data-v="all">All</button></div></div>';
   const chips = [];
-  if (!isInc && S.filter) chips.push('<button class="chip" data-a="clearfilter">' + esc(S.filter === 'owed' ? 'Owed to you' : S.filter) + ' ' + ui('x') + '</button>');
+  if (S.filter) chips.push('<button class="chip" data-a="clearfilter">' + esc(S.filter === 'owed' ? 'Owed to you' : S.filter) + ' ' + ui('x') + '</button>');
   if (q) chips.push('<span class="chip">“' + esc(S.q.trim()) + '”</span>');
   if (chips.length) h += '<div class="chips">' + chips.join('') + '</div>';
   if (!list.length) return h + '<div class="empty">' + (q ? 'No matches.' : S.filter === UNC ? 'Everything has a category. Nice.' : 'Nothing here yet.') + '</div>';
   const lim = S.limit || 60;
   let day = '', mon = '';
   const today = curDay(), yest = curDay(-1);
-  const mtot = {}; if (allTime) list.forEach(x => { mtot[x.dt.key] = (mtot[x.dt.key] || 0) + x.net; });
+  const mtot = {}; if (allTime) list.forEach(x => { if (!x.isInc || kind === 'inc') mtot[x.dt.key] = (mtot[x.dt.key] || 0) + x.net; });
   list.slice(0, lim).forEach(x => {
     if (allTime && x.dt.key !== mon) { mon = x.dt.key; day = ''; h += '<div class="mhead num"><span>' + esc(monthLabel(mon)) + '</span><span>' + esc(fmt(mtot[mon])) + '</span></div>'; }
     if (x.dt.day !== day) { day = x.dt.day; h += '<div class="day">' + (day === today ? 'Today' : day === yest ? 'Yesterday' : esc(dLabel(x.dt, { weekday:'long' }).split(' ')[0])) + '<span>' + esc(dLabel(x.dt)) + '</span></div>'; }
-    h += isInc ? incRow(x) : txRow(x);
+    h += x.isInc ? incRow(x) : txRow(x);
   });
   if (list.length > lim) h += '<button class="more-btn press" data-a="more">Show ' + Math.min(60, list.length - lim) + ' more</button>';
   return h;
@@ -1020,9 +1026,9 @@ document.addEventListener('click', ev => {
     return guard('Removing', () => writeAccounts(S.accounts.filter(x => x.name !== n)));
   }
   if (a === 'budget') { ev.stopPropagation(); return sheetBudget(el.dataset.n); }
-  if (a === 'filter') { S.filter = (S.filter === el.dataset.n) ? null : el.dataset.n; S.kind = 'exp'; S.limit = 0; render(); if (S.filter) jumpTx(); return; }
-  if (a === 'todo') { S.filter = UNC; S.kind = 'exp'; render(); jumpTx(); if (!S.tx.some(needsCat)) toast('Nothing needs a category'); return; }
-  if (a === 'owed') { S.filter = 'owed'; S.kind = 'exp'; render(); return jumpTx(); }
+  if (a === 'filter') { S.filter = (S.filter === el.dataset.n) ? null : el.dataset.n; S.limit = 0; render(); if (S.filter) jumpTx(); return; }
+  if (a === 'todo') { S.filter = UNC; render(); jumpTx(); if (!S.tx.some(needsCat)) toast('Nothing needs a category'); return; }
+  if (a === 'owed') { S.filter = 'owed'; render(); return jumpTx(); }
   if (a === 'clearfilter') { S.filter = null; return render(); }
   if (a === 'prev' || a === 'next') { const m = monthsList(); const i = m.indexOf(S.month) + (a === 'next' ? 1 : -1); if (m[i]) { S.month = m[i]; S.filter = null; S.limit = 0; render(); } return; }
   if (a === 'connect') {

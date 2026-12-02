@@ -41,7 +41,7 @@ Dark fintech look: near-black background with a purple glow and faint curved lin
 - Accent purple `--acc #B987FF` / `--acc2 #8B5CF6`; income `--good`, over budget / danger `--bad`.
 - Category colours: `CAT_COLORS` in Budgets order (`catColor`), checked for colour-blind separation on the dark surface; Other/Uncategorised are grey. Transactions use their category colour for the icon tile and dot.
 - Accounts are bank-style cards (`.acard`, colour from `ACCT_COLORS`); tapping one picks the account in view.
-- Sections: header (menu / search / bell with needs-category count), balance + month, cards, pay-back suggestion, Spending chart (week/month/3 months/year, tap to read a value), month overview tiles, category cards with % and a vertical bar, transactions (Spendings / Incomes).
+- Sections: header (menu / search / bell with needs-category count), balance + month, cards, pay-back suggestion, Spending chart (week/month/3 months/year, tap to read a value), month overview tiles, category cards with % and a vertical bar, transactions (All / Spendings / Incomes). In a card's view, transfers in show if they landed on that card, pay back one of its purchases, or could (`incShown`).
 
 ## Paid back (settle)
 An expense and a transfer-in cancel out: settled expenses count only `amount − payback` (`t.net`), settled income counts only any excess (`i.net`). `suggestions()` asks about recent transfers that are within 20% (or 0.300) of an unsettled purchase from the 60 days before; tapping a transaction or income also lists candidates. The Sheet's own Dashboard formulas don't know about settlement.
