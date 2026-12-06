@@ -56,6 +56,10 @@ No `alert/confirm/prompt` — use the bottom sheet and two-tap confirmations. Es
 - Log H holds `lat,lon` (`parseLoc` reads it). Purchases added in the app save the phone's location (fetched when the add sheet opens; menu switch "Save location with purchases", `localStorage` `sp-loc`). A transaction's sheet shows it with an Apple Maps link, or offers "Use where I am".
 - Bank-SMS purchases: after the Shortcut logs the SMS, it calls the "spending" Web app with `{k, fn:'apiLocate', args:[lat, lon]}`. `apiLocate` in Code.gs fills H on the newest Log row that has none, if that row is from the last 30 minutes.
 
+## Icon and widget
+- App icon (stacked Allowance + Main cards): sources `icons/icon.svg` (full-bleed; iOS rounds it) and `icons/favicon.svg` (simplified for small sizes). The PNGs (`apple-touch-icon.png` 180, `icon-192.png`, `icon-512.png`, `favicon.png` 64) are rendered from them. iOS only picks up a new icon when the app is removed from the home screen and added again.
+- `widget/Spending.js` is a Scriptable home-screen widget: ring of allowance used, left, per-day, today, needs-category count. It calls the Web app's `apiGet` itself (link + key stored in Scriptable's Keychain, never in the file) and mirrors the app's rules (allowance account, blank account, settled pairs). Keep its `compute()` in step with the app when those rules change.
+
 ## Offline
 - `sw.js` (service worker) caches the app files so the home-screen app opens without internet; app files are network-first, so pushes to `main` still arrive. Bump `CACHE` in `sw.js` if you add files to `SHELL`.
 - `index.html` keeps the last loaded Sheet data in `localStorage` `sp-data` and shows it at start and while offline (amber "Offline" bar). It reloads on the `online` event, on returning to the app, and every 20 s while offline.

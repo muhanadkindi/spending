@@ -1,7 +1,7 @@
 // Lets the home-screen app open without internet.
 // The app files are fetched fresh when online (so updates still arrive) and served from the cache when offline.
 // Sheet data is not handled here: index.html keeps the last copy and refreshes it when the connection is back.
-const CACHE = 'spending-v1';
+const CACHE = 'spending-v2';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'apple-touch-icon.png', 'favicon.png'];
 
 self.addEventListener('install', e => {
