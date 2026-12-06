@@ -148,24 +148,34 @@ function checkUncategorised_(silent) {
     known[id] = 1; seen.push(id); fresh.push(r);
   });
   if (!fresh.length) return;
-  props.setProperty('uncatSeen', JSON.stringify(seen.slice(-400)));
-  if (silent) return;
-  if (fresh.length <= 3) {
-    fresh.forEach(function (r) { ntfy_('Needs a category: ' + r[1] + ' OMR', (r[2] || 'Unknown merchant') + '\n' + r[0]); });
-  } else {
-    ntfy_(fresh.length + ' purchases need a category', fresh.map(function (r) { return r[1] + ' · ' + (r[2] || '?'); }).join('\n'));
+  if (!silent) {
+    // send first, remember after: if ntfy refuses, the same rows are tried again in 5 minutes
+    if (fresh.length <= 3) {
+      fresh.forEach(function (r) { ntfy_('Needs a category: ' + r[1] + ' OMR', (r[2] || 'Unknown merchant') + '\n' + r[0]); });
+    } else {
+      ntfy_(fresh.length + ' purchases need a category', fresh.map(function (r) { return r[1] + ' · ' + (r[2] || '?'); }).join('\n'));
+    }
   }
+  props.setProperty('uncatSeen', JSON.stringify(seen.slice(-400)));
 }
 
 function ntfy_(title, message) {
   if (!NTFY_TOPIC || NTFY_TOPIC === 'PUT-YOUR-TOPIC-HERE') throw new Error('Set NTFY_TOPIC first');
-  UrlFetchApp.fetch('https://ntfy.sh/' + encodeURIComponent(NTFY_TOPIC), {
-    method: 'post',
-    payload: Utilities.newBlob(message, 'text/plain; charset=utf-8').getBytes(),
-    contentType: 'text/plain; charset=utf-8',
-    headers: { Title: title.replace(/[^\x20-\x7E]/g, ''), Tags: 'label', Click: APP_URL },
-    muteHttpExceptions: true
-  });
+  // ntfy.sh sometimes turns away Google's shared servers (rate limit), so try a few times and say why it failed.
+  let code = 0, body = '';
+  for (let i = 0; i < 3; i++) {
+    if (i) Utilities.sleep(3000 * i);
+    const r = UrlFetchApp.fetch('https://ntfy.sh/' + encodeURIComponent(NTFY_TOPIC), {
+      method: 'post',
+      payload: Utilities.newBlob(message, 'text/plain; charset=utf-8').getBytes(),
+      contentType: 'text/plain; charset=utf-8',
+      headers: { Title: title.replace(/[^\x20-\x7E]/g, ''), Tags: 'label', Click: APP_URL },
+      muteHttpExceptions: true
+    });
+    code = r.getResponseCode(); body = r.getContentText().slice(0, 300);
+    if (code >= 200 && code < 300) { Logger.log('ntfy: sent "' + title + '"'); return true; }
+  }
+  throw new Error('ntfy refused the push (' + code + '): ' + body);
 }
 
 // Run once from the editor to approve access, then deploy.
