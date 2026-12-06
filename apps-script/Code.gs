@@ -31,7 +31,7 @@ function doPost(e) {
   const out = function (o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); };
   try {
     const d = JSON.parse(e.postData.contents);
-    const fns = { apiGet: apiGet, apiPut: apiPut, apiAdd: apiAdd, apiClear: apiClear, apiDeleteRow: apiDeleteRow };
+    const fns = { apiGet: apiGet, apiPut: apiPut, apiAdd: apiAdd, apiClear: apiClear, apiDeleteRow: apiDeleteRow, apiLocate: apiLocate };
     if (!fns[d.fn]) throw new Error('Unknown call');
     return out({ ok: true, result: fns[d.fn].apply(null, [d.k].concat(d.args || [])) });
   } catch (err) {
@@ -89,6 +89,31 @@ function apiDeleteRow(k, sheet, row) {
   if (row < 2) throw new Error('Bad row');
   ss_().getSheetByName(sheet).deleteRow(row);
   return true;
+}
+
+// ---------- location for bank-SMS purchases ----------
+// The iPhone Shortcut calls this right after it logs a bank SMS: {k, fn:'apiLocate', args:[lat, lon]}.
+// It writes "lat,lon" into column H of the newest Log row that has no location yet,
+// as long as that row is from the last 30 minutes (so a failed SMS log never gets a stale row's pin).
+function apiLocate(k, lat, lon) {
+  chk_(k);
+  lat = Number(String(lat).replace(',', '.')); lon = Number(String(lon).replace(',', '.'));
+  if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Error('Bad location');
+  const sh = ss_().getSheetByName('Log');
+  const last = sh.getLastRow();
+  if (last < 2) return false;
+  const n = Math.min(5, last - 1);
+  const rows = sh.getRange(last - n + 1, 1, n, 8).getValues();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r[0] === '' || r[1] === '') continue;
+    if (String(r[7]).trim()) return false;            // newest purchase already has a location
+    const when = r[0] instanceof Date ? r[0].getTime() : Date.parse(String(r[0]).replace(/\s+/g, ' '));
+    if (isFinite(when) && Date.now() - when > 30 * 60 * 1000) return false;
+    sh.getRange(last - n + 1 + i, 8).setValue(lat.toFixed(5) + ',' + lon.toFixed(5));
+    return true;
+  }
+  return false;
 }
 
 // ---------- "needs a category" notifications ----------

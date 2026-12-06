@@ -27,7 +27,7 @@ API functions: `apiGet(k, ranges[])` (display values, trailing blank rows trimme
 
 ## Google Sheet "Expense Tracker"
 ID `1zH7kfHWunkIZUnNV8imqYaBR3KNLhMzzhkR3pUxWe5o`, timezone Asia/Muscat, currency OMR (3 decimals).
-- **Log** — A Date · B Amount · C Merchant · D Category · E Source (`sms`/`app`) · F Account (blank = first account with a monthly amount) · G Pay-back link (`S:<id>` = settled with the Income row holding the same token, `owed` = someone will pay it back)
+- **Log** — A Date · B Amount · C Merchant · D Category · E Source (`sms`/`app`) · F Account (blank = first account with a monthly amount) · G Pay-back link (`S:<id>` = settled with the Income row holding the same token, `owed` = someone will pay it back) · H Location (`lat,lon`)
 - **Income** — A Date · B Amount · C From · D Source · E Account (blank = first account without a monthly amount) · F Pay-back link (`S:<id>` = pays back that Log row, `no` = not a payback)
 - **Budgets** — A Category · B Monthly budget · C Icon key
 - **Accounts** — A Name · B Icon key · C Monthly amount (currently `Allowance` 70, `Main` blank) · D Card last 4 digits · E Card expiry (shown on the account cards)
@@ -51,6 +51,10 @@ No `alert/confirm/prompt` — use the bottom sheet and two-tap confirmations. Es
 - A Log row needs a category when Source isn't `app` and Category is blank or `Other`.
 - `apps-script/Code.gs`: `setupNotifications()` (run once from the editor) installs a 5-minute trigger for `checkUncategorised`, which pushes new rows to ntfy.sh topic `NTFY_TOPIC` (keep the real topic out of the repo, like `APP_KEY`). Already-notified rows are remembered in Script Properties `uncatSeen` (date|amount|merchant).
 - Tapping a push opens `index.html#todo`, which filters Transactions to rows that need a category. The app also shows a red "needs a category" banner under the hero.
+
+## Location
+- Log H holds `lat,lon` (`parseLoc` reads it). Purchases added in the app save the phone's location (fetched when the add sheet opens; menu switch "Save location with purchases", `localStorage` `sp-loc`). A transaction's sheet shows it with an Apple Maps link, or offers "Use where I am".
+- Bank-SMS purchases: after the Shortcut logs the SMS, it calls the "spending" Web app with `{k, fn:'apiLocate', args:[lat, lon]}`. `apiLocate` in Code.gs fills H on the newest Log row that has none, if that row is from the last 30 minutes.
 
 ## Offline
 - `sw.js` (service worker) caches the app files so the home-screen app opens without internet; app files are network-first, so pushes to `main` still arrive. Bump `CACHE` in `sw.js` if you add files to `SHELL`.
