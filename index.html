@@ -785,7 +785,7 @@ function chartHover(ev){
   const px = p.x * r.width, py = p.y / 170 * r.height;
   const cx = $('#cx'); cx.setAttribute('x1', p.x * 360); cx.setAttribute('x2', p.x * 360); cx.setAttribute('visibility', 'visible');
   const d = $('#cd'); d.hidden = false; d.style.cssText = 'position:absolute;width:11px;height:11px;border-radius:50%;background:#fff;border:2px solid #B987FF;transform:translate(-50%,-50%);pointer-events:none;left:' + px + 'px;top:' + (py + 6) + 'px';
-  const t = $('#ct'); t.innerHTML = '<span>' + esc(p.tip) + '</span>' + esc(fmt(p.v)) + (p.plan !== undefined ? '<span class="pl"> · plan ' + esc(fmt(p.plan)) + '</span>' : '');
+  const t = $('#ct'); t.innerHTML = '<span>' + esc(p.tip) + '</span>' + esc(fmt(p.v)) + (p.plan !== undefined ? '<span class="pl"> · on track ' + esc(fmt(p.plan)) + '</span>' : '');
   const half = t.offsetWidth / 2; t.style.left = Math.max(half, Math.min(r.width - half, px)) + 'px';
   c.classList.add('hov');
 }
@@ -938,7 +938,7 @@ function overviewHtml(c, T, left){
   const tile = (cls, icon, d, k, v, extra) => '<div class="tile ' + cls + '"' + (extra || '') + '><div class="t">' + ui(icon) + d + '</div><div><div class="k">' + k + '</div><div class="v num">' + v + '</div></div></div>';
   let h = '<div class="sec"><div class="sh"><h2>' + esc(monthLabel(S.month).split(' ')[0]) + ' overview</h2><span class="r">vs ' + esc(vsLabel) + '</span></div><div class="ov">';
   h += tile('', 'up', delta(spentD, false), 'Spent', esc(fmt(c.spent)) + '<small>' + c.tx.length + (c.tx.length === 1 ? ' purchase' : ' purchases') + '</small>');
-  h += tile('', 'down', '', 'Received', '+' + esc(fmt(c.received)));
+  h += tile('', 'down', '', 'Received', esc(signed(c.received, '+')));
   if (isCur) {
     // today, against what's left per day (counting today); the pace itself is said once, under the balance
     const today = c.tx.filter(t => t.dt.d === elapsed).reduce((a, t) => a + t.net, 0);
@@ -954,6 +954,8 @@ function overviewHtml(c, T, left){
 
 // A transfer-in belongs to a card's view if it landed there, pays back one of its purchases, or could.
 const incShown = i => incInScope(i) || (i.pair ? inScope(i.pair) : freeInc(i) && expFor(i, true).some(inScope));
+// a signed amount, but zero never gets a sign (no "-0.000")
+const signed = (v, sign) => v < 0.0005 ? fmt(0) : sign + fmt(v);
 function txHtml(c){
   c = c || compute();
   const q = S.searching ? S.q.trim().toLowerCase() : '';
@@ -975,7 +977,7 @@ function txHtml(c){
   const list = out.concat(inn).sort((a, b) => b.dt.ts - a.dt.ts);
   // same rule as the Income tile: money that landed in this view's account, after paybacks
   const sOut = out.reduce((a, x) => a + x.net, 0), sIn = inn.filter(incInScope).reduce((a, x) => a + x.net, 0);
-  const sum = [out.length || kind === 'exp' ? '-' + fmt(sOut) : '', inn.some(incInScope) || kind === 'inc' ? '+' + fmt(sIn) : ''].filter(Boolean).join(' · ');
+  const sum = [out.length || kind === 'exp' ? signed(sOut, '-') : '', inn.some(incInScope) || kind === 'inc' ? signed(sIn, '+') : ''].filter(Boolean).join(' · ');
   const K = [['all', 'All'], ['exp', 'Spent'], ['inc', 'Received']];
   const forced = q || S.filter === UNC || S.filter === 'owed';
   let h = '<div class="sh"><h2>Transactions</h2><span class="r num">' + esc(sum) + '</span></div>' +
@@ -992,7 +994,7 @@ function txHtml(c){
   const today = curDay(), yest = curDay(-1);
   const mtot = {}; if (allTime) list.forEach(x => { if (!x.isInc || kind === 'inc') mtot[x.dt.key] = (mtot[x.dt.key] || 0) + x.net; });
   list.slice(0, lim).forEach(x => {
-    if (allTime && x.dt.key !== mon) { mon = x.dt.key; day = ''; h += '<div class="mhead num"><span>' + esc(monthLabel(mon)) + '</span><span>' + esc(fmt(mtot[mon])) + '</span></div>'; }
+    if (allTime && x.dt.key !== mon) { mon = x.dt.key; day = ''; h += '<div class="mhead num"><span>' + esc(monthLabel(mon)) + '</span><span>' + esc(signed(mtot[mon], kind === 'inc' ? '+' : '-')) + '</span></div>'; }
     if (x.dt.day !== day) { day = x.dt.day; h += '<div class="day">' + (day === today ? 'Today' : day === yest ? 'Yesterday' : esc(dLabel(x.dt, { weekday:'long' }).split(' ')[0])) + '<span>' + esc(dLabel(x.dt)) + '</span></div>'; }
     h += x.isInc ? incRow(x) : S.filter === UNC && needsCat(x) && !x.pending ? '<div class="txq">' + txRow(x) + quickCats(x) + '</div>' : txRow(x);
   });
@@ -1468,7 +1470,8 @@ document.addEventListener('keydown', ev => {
 })();
 document.addEventListener('pointermove', ev => { if (ev.target.closest('#chart')) chartHover(ev); else chartLeave(); });
 document.addEventListener('pointerdown', ev => { if (ev.target.closest('#chart')) chartHover(ev); });
-$('#fab').addEventListener('click', () => { sheetTx(0); if (locOn() && !freshHere()) locate().then(p => { const s = $('#locs'); if (s) s.textContent = p ? 'Your current location will be saved' : 'Location not available — saving without it'; }); });
+$('#fab').addEventListener('click', () => { sheetTx(0); if (!$('#sheet .draft')) $('#a').focus({ preventScroll:true });   // keyboard up in the same tap (iOS allows it inside the gesture)
+   if (locOn() && !freshHere()) locate().then(p => { const s = $('#locs'); if (s) s.textContent = p ? 'Your current location will be saved' : 'Location not available — saving without it'; }); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.ready && (S.offline || queue().length || Date.now() - S.loadedAt > 30000)) load(); });
 let lastY = 0;
 window.addEventListener('scroll', () => { const y = scrollY; if (Math.abs(y - lastY) < 6) return; $('#fab').classList.toggle('away', y > lastY && y > 240); lastY = y; }, { passive:true });
