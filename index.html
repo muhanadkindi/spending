@@ -279,7 +279,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .opt.pick.on .ck::after{content:'';width:8px;height:4px;border:2px solid #0B2415;border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
 .draft{display:flex;justify-content:space-between;align-items:center;margin:-6px 0 14px;font-size:13px;color:var(--mute)}
 .draft button{color:var(--acc);font-weight:600;padding:12px 0 12px 16px}
-.sug .alt{display:block;margin:4px auto -6px;padding:13px 10px;font-size:13.5px;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
+.alt{display:block;margin:4px auto -6px;padding:13px 10px;font-size:13.5px;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
 
 .err{border-radius:var(--r);background:rgba(242,114,122,.1);border:1px solid rgba(242,114,122,.35);padding:16px;margin:10px 0 24px;font-size:14px}
 .err b{display:block;margin-bottom:4px;font-size:16px;color:var(--bad)}
@@ -1131,8 +1131,12 @@ function acctPicker(sel){
   if (sel && names.indexOf(sel) < 0) names.push(sel);
   return '<div class="sel">' + names.map(n => '<button class="' + (n === sel ? 'on' : '') + '" data-a="pickacct" data-n="' + esc(n) + '" style="--c:' + acctColor(n) + '"><i></i>' + esc(n) + '</button>').join('') + '</div>';
 }
-const optExp = (t, best, i) => '<button class="opt press' + (best ? ' best' : '') + '" data-a="settle" data-r="' + t.row + '" data-i="' + i.row + '">' + ic(catIcon(t.cat || 'Other'), catColor(t.cat || 'Uncategorised')) +
-  '<div class="l"><div>' + esc(t.merchant || 'Unnamed') + '</div><div class="s">' + esc(t.cat || 'Uncategorised') + ' · ' + esc(dLabel(t.dt, { weekday:'short' })) + '</div></div><div class="a num">-' + esc(fmt(t.amount)) + '</div></button>';
+// the purchase a transfer already pays back (display only)
+const optExp = t => '<div class="opt best">' + ic(catIcon(t.cat || 'Other'), catColor(t.cat || 'Uncategorised')) +
+  '<div class="l"><div>' + esc(t.merchant || 'Unnamed') + '</div><div class="s">' + esc(t.cat || 'Uncategorised') + ' · ' + esc(dLabel(t.dt, { weekday:'short' })) + '</div></div><div class="a num">-' + esc(fmt(t.amount)) + '</div></div>';
+// a purchase you can pick in the transfer sheet; it is only written when you Save (same as optPay)
+const optExpPick = (t, i) => '<button class="opt pick press' + (near(i.amount, t.amount) ? ' best' : '') + '" data-a="pickexp" data-r="' + t.row + '">' + ic(catIcon(t.cat || 'Other'), catColor(t.cat || 'Uncategorised')) +
+  '<div class="l"><div>' + esc(t.merchant || 'Unnamed') + '</div><div class="s">' + esc(t.cat || 'Uncategorised') + ' · ' + esc(dLabel(t.dt, { weekday:'short' })) + '</div></div><div class="a num">-' + esc(fmt(t.amount)) + '</div><span class="ck"></span></button>';
 function locBlock(t){
   const pin = '<span class="ic" style="--c:#B987FF">' + ui('pin') + '</span>';
   if (!t) return locOn() ? '<div class="loc" id="newloc">' + pin + '<div class="l"><div>Location</div><div class="s" id="locs">' + (freshHere() ? 'Your current location will be saved' : 'Finding you…') + '</div></div></div>' : '';
@@ -1171,12 +1175,16 @@ function sheetInc(row){
   const i = S.inc.find(x => x.row === row); if (!i) return;
   let h = '<h3 class="num">+' + esc(fmt(i.amount)) + ' OMR</h3><div class="hint" style="margin:-8px 0 16px">' + esc(i.from || 'Transfer in') + ' · ' + esc(dLabel(i.dt, { weekday:'short', year:'numeric' })) + ' · ' + esc(i.dt.time) + ' · ' + esc(incAcctOf(i)) + '</div>';
   if (i.pair) {
-    h += '<div class="lab">Pays back</div>' + optExp(i.pair, true, i).replace('data-a="settle"', 'data-a="noop"') +
+    h += '<div class="lab">Pays back</div>' + optExp(i.pair) +
       '<button class="btn sm press" style="width:100%" data-a="unsettle" data-r="' + i.pair.row + '">Not paid back after all</button>';
   } else {
     const cands = expFor(i, false).slice(0, 5);
-    h += '<div class="lab">Is this paying you back? Tap what it was for</div>' + (cands.length ? cands.map((t, k) => optExp(t, k === 0 && near(i.amount, t.amount), i)).join('') : '<div class="hint">No purchases in the 60 days before this.</div>') +
-      '<button class="sw press' + (i.link === 'no' ? ' on' : '') + '" data-a="notback" data-i="' + i.row + '" style="margin-top:6px"><div><div>Not a payback</div><div class="s">Stop suggesting matches for this one</div></div><span class="tg"></span></button>';
+    if (i.link === 'no') h += '<div class="hint">Marked as not a payback, so it’s never suggested.</div><button class="alt" data-a="notback" data-i="' + i.row + '">Suggest matches again</button>';
+    else {
+      h += cands.length ? '<div class="lab">Paying you back? Pick the purchase, then Save</div>' + cands.map(t => optExpPick(t, i)).join('') : '<div class="hint">No purchases in the 60 days before this.</div>';
+      h += '<button class="alt" data-a="notback" data-i="' + i.row + '">This transfer isn’t a payback</button>';
+      if (cands.length) return openSheet(h + '<div class="btns"><button class="btn press" data-a="close">Cancel</button><button class="btn primary press" data-a="save-inc" data-i="' + i.row + '">Save</button></div>');
+    }
   }
   openSheet(h + '<div class="btns"><button class="btn press" data-a="close">Close</button></div>');
 }
@@ -1219,18 +1227,25 @@ async function unsettle(t){
   if (t.pair) { await verifyInc(t.pair); await putV('Income!F' + t.pair.row, [['']]); }
   await verifyRow(t); await putV('Log!G' + t.row, [['']]);
 }
+// learns merchant → category; returns an undo that puts the Rules and the relabelled rows back
 async function learn(merchant, cat){
   const key = merchant.toLowerCase().replace(/^\d+-/, '').trim();
-  if (key.length < 3) return;
+  if (key.length < 3) return null;
   const rules = (await getV('Rules!A2:B400')).filter(r => r && r[0]);
+  const before = rules.map(r => [r[0], r[1]]);
   const i = rules.findIndex(r => String(r[0]).toLowerCase() === key);
   if (i >= 0) rules[i] = [rules[i][0], cat]; else rules.unshift([key, cat]);
   await putV('Rules!A2:B' + (rules.length + 1), rules.map(r => [r[0], r[1]]));
   // relabel other rows of the same merchant that are still "Other"
-  let changed = 0;
+  const changed = [];
   const col = S.rawCats.map(x => x);
-  S.tx.forEach(t => { if (col[t.row - 2] === 'Other' && t.merchant.toLowerCase().indexOf(key) >= 0) { col[t.row - 2] = cat; changed++; } });
-  if (changed) await putV('Log!D2:D' + (col.length + 1), col.map(x => [x]));
+  S.tx.forEach(t => { if (col[t.row - 2] === 'Other' && t.merchant.toLowerCase().indexOf(key) >= 0) { col[t.row - 2] = cat; changed.push([t.row, t.merchant]); } });
+  if (changed.length) await putV('Log!D2:D' + (col.length + 1), col.map(x => [x]));
+  return async () => {
+    if (before.length) await putV('Rules!A2:B' + (before.length + 1), before);
+    if (rules.length > before.length) await clrV(['Rules!A' + (before.length + 2) + ':B' + (rules.length + 1)]);
+    for (const [r, m] of changed) { const t = S.tx.find(x => x.row === r && x.merchant === m); if (t && t.cat === cat) await putV('Log!D' + r, [['Other']]); }
+  };
 }
 
 /* ---------- events ---------- */
@@ -1304,8 +1319,10 @@ document.addEventListener('click', ev => {
   if (a === 'quickcat') {
     const t = S.tx.find(x => x.row === +el.dataset.r); if (!t) return;
     const n = el.dataset.n, was = t.cat, r = t.row, m = t.merchant;
-    return guard('Saving', async () => { await verifyRow(t); await putV('Log!D' + r, [[n]]); if (m) await learn(m, n); },
-      { el, done:(m || 'Purchase') + ' is now ' + n, undo:async () => { const x = findTx(r, m); await verifyRow(x); await putV('Log!D' + r, [[was]]); } });
+    let unlearn = null;   // Undo also forgets the rule and un-files the other rows it moved
+    return guard('Saving', async () => { await verifyRow(t); await putV('Log!D' + r, [[n]]); if (m) unlearn = await learn(m, n); },
+      { el, done:() => (m || 'Purchase') + ' is now ' + n + (unlearn ? ', and future ones too' : ''),
+        undo:async () => { const x = findTx(r, m); await verifyRow(x); await putV('Log!D' + r, [[was]]); if (unlearn) await unlearn(); } });
   }
   if (a === 'clearfilter') { S.filter = null; return render(); }
   if (a === 'prev' || a === 'next') { const m = monthsList(); const i = m.indexOf(S.month) + (a === 'next' ? 1 : -1); if (m[i]) { S.month = m[i]; S.filter = null; S.limit = 0; render(); } return; }
@@ -1331,11 +1348,18 @@ document.addEventListener('click', ev => {
   if (a === 'close') return closeSheet(true);
   if (a === 'draft-clear') { S.draft = null; return sheetTx(0); }
   if (a === 'owe-toggle') { el.classList.toggle('on'); if (el.classList.contains('on')) $('#sheet').querySelectorAll('.opt.pick').forEach(x => x.classList.remove('on')); return; }
-  if (a === 'pickpay') { const on = !el.classList.contains('on'); $('#sheet').querySelectorAll('.opt.pick').forEach(x => x.classList.remove('on')); el.classList.toggle('on', on); if (on && $('#owe')) $('#owe').classList.remove('on'); return; }
+  if (a === 'pickpay' || a === 'pickexp') { const e = $('#sheet .serr'); if (e) e.remove(); const on = !el.classList.contains('on'); $('#sheet').querySelectorAll('.opt.pick').forEach(x => x.classList.remove('on')); el.classList.toggle('on', on); if (on && $('#owe')) $('#owe').classList.remove('on'); return; }
 
   if (a === 'settle') {
     const t = S.tx.find(x => x.row === +el.dataset.r), i = S.inc.find(x => x.row === +el.dataset.i);
     if (!t || !i) return;
+    return guard('Saving', () => settle(t, i), settleOpts(t, i, el));
+  }
+  if (a === 'save-inc') {
+    const i = S.inc.find(x => x.row === +el.dataset.i), pick = $('#sheet .opt.pick.on');
+    const t = pick ? S.tx.find(x => x.row === +pick.dataset.r) : null;
+    if (!i) return;
+    if (!t) return sheetErr('Pick the purchase it paid back, or tap Cancel');
     return guard('Saving', () => settle(t, i), settleOpts(t, i, el));
   }
   if (a === 'unsettle') {
