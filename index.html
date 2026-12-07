@@ -369,6 +369,10 @@ function picker(keys, sel){ return '<div class="picker">' + keys.map(k => '<butt
 const picked = () => { const p = document.querySelector('#sheet .pk.on'); return p ? p.dataset.k : ''; };
 
 const UNC = 'Needs category';
+// Transfers: the category for money sent to people (Log), plus money people send you (every Income row but deposits)
+const isTransferCat = n => !!n && (/^transfers?$/i.test(n) || (S.budgets.find(b => b.name === n) || {}).icon === 'transfer');
+const transferIn = i => !/deposit|salary|cash/i.test(i.from || '');
+const xferCat = () => (S.budgets.find(b => isTransferCat(b.name)) || {}).name;
 const needsCat = t => t.src !== 'app' && (!t.cat || t.cat === 'Other');
 const S = { month:null, tx:[], inc:[], budgets:[], allowance:0, rawCats:[], rawAcct:[], rawIncAcct:[], accounts:[], filter:null, scope:undefined, view:'month', kind:'all', range:'month', q:'', searching:false, limit:0, sugSkip:{}, ready:false, error:null, loadedAt:0 };
 
@@ -879,7 +883,8 @@ function render(){
   // categories
   // over budget first, then the most used: what needs attention is never off the edge
   const used = k => k.budget > 0 ? k.spent / k.budget : (c.spent > 0 ? k.spent / c.spent : 0);
-  const shown = (c.useB ? c.cats.filter(k => k.budget > 0 || k.spent > 0) : c.cats.filter(k => k.spent > 0))
+  const xin = S.inc.filter(i => transferIn(i) && incInScope(i) && i.dt.key === S.month).reduce((a, i) => a + i.amount, 0);   // received from people this month
+  const shown = c.cats.filter(k => (c.useB && k.budget > 0) || k.spent > 0 || (isTransferCat(k.name) && xin > 0))
     .sort((a, b) => ((b.budget > 0 && b.spent > b.budget) - (a.budget > 0 && a.spent > a.budget)) || ((b.spent > 0) - (a.spent > 0)) || used(b) - used(a));
   html += '<div class="sec"><div class="sh"><h2>Categories</h2>' + (S.filter && S.filter !== UNC ? '<button class="r" data-a="clearfilter">Show all</button>' : '') + '</div><div class="cats">';
   if (!shown.length) html += '<div class="empty" style="flex:1">No spending this month.</div>';
@@ -889,7 +894,7 @@ function render(){
       '<div class="n">' + esc(k.name) + '</div><div class="p num">' + (has ? (isOver ? ui('alert') + esc(fmt(k.spent - k.budget)) + ' over' : 'spent ' + Math.round(p) + '%') : Math.round(p) + '% of spending') + '</div>' +
       '<span class="bg">' + svg(catIcon(k.name)) + '</span>' +
       '<div class="bar"><i style="height:' + Math.min(100, p) + '%"></i></div>' +
-      '<div class="a num">' + esc(fmt(k.spent)) + (has ? '<small>of ' + esc(fmt(k.budget)) + '</small>' : '<small>no budget</small>') + '</div></div>';
+      '<div class="a num">' + esc(fmt(k.spent)) + (has ? '<small>of ' + esc(fmt(k.budget)) + '</small>' : isTransferCat(k.name) && xin > 0 ? '<small>+' + esc(fmt(xin)) + ' received</small>' : '<small>no budget</small>') + '</div></div>';
   });
   html += '<button class="cc add press" data-a="addcat" aria-label="Add category">' + ui('plus') + '</button></div>' +
     (S.filter && S.filter !== UNC && S.budgets.some(b => b.name === S.filter) ? '<button class="more-btn press" data-a="budget" data-n="' + esc(S.filter) + '">Edit ' + esc(S.filter) + ' budget</button>' : '') + '</div>';
@@ -961,7 +966,8 @@ const signed = (v, sign) => v < 0.0005 ? fmt(0) : sign + fmt(v);
 function txHtml(c){
   c = c || compute();
   const q = S.searching ? S.q.trim().toLowerCase() : '';
-  const kind = S.filter ? 'exp' : S.kind;   // category / needs-category / owed filters are about spending
+  const xfer = isTransferCat(S.filter);   // Transfers lists both ways: sent to people and received from them
+  const kind = S.filter && !xfer ? 'exp' : S.kind;   // other category / needs-category / owed filters are about spending
   const allTime = S.view === 'all' || q || S.filter === UNC || S.filter === 'owed';
   let out = [], inn = [];
   if (kind !== 'inc') {
@@ -972,8 +978,8 @@ function txHtml(c){
     if (q) out = out.filter(t => (t.merchant + ' ' + (t.cat || 'Uncategorised') + ' ' + fmt(t.amount) + ' ' + acctOf(t)).toLowerCase().indexOf(q) >= 0);
   }
   if (kind !== 'exp') {
-    inn = S.inc.filter(i => incShown(i) && (allTime || i.dt.key === S.month));
-    if (q) inn = inn.filter(i => (i.from + ' ' + fmt(i.amount) + ' ' + (i.pair ? i.pair.merchant : '')).toLowerCase().indexOf(q) >= 0);
+    inn = S.inc.filter(i => (xfer ? transferIn(i) && incInScope(i) : incShown(i)) && (allTime || i.dt.key === S.month));
+    if (q) inn = inn.filter(i => (i.from + ' ' + fmt(i.amount) + ' ' + (i.pair ? i.pair.merchant : '') + (transferIn(i) ? ' transfers' : '')).toLowerCase().indexOf(q) >= 0);
   }
   inn.forEach(i => { i.isInc = true; });
   const list = out.concat(inn).sort((a, b) => b.dt.ts - a.dt.ts);
@@ -983,7 +989,7 @@ function txHtml(c){
   const K = [['all', 'All'], ['exp', 'Spent'], ['inc', 'Received']];
   const forced = q || S.filter === UNC || S.filter === 'owed';
   let h = '<div class="sh"><h2>Transactions</h2><span class="r num">' + esc(sum) + '</span></div>' +
-    '<div class="sh ctl"><div class="seg" role="group" aria-label="Show">' + (S.filter ? '<span class="on">Spent</span>' : K.map(k => '<button class="' + (kind === k[0] ? 'on' : '') + '" data-a="kind" data-v="' + k[0] + '" aria-pressed="' + (kind === k[0]) + '">' + k[1] + '</button>').join('')) + '</div>' +
+    '<div class="sh ctl"><div class="seg" role="group" aria-label="Show">' + (S.filter && !xfer ? '<span class="on">Spent</span>' : K.map(k => '<button class="' + (kind === k[0] ? 'on' : '') + '" data-a="kind" data-v="' + k[0] + '" aria-pressed="' + (kind === k[0]) + '">' + (xfer && k[0] === 'exp' ? 'Sent' : k[1]) + '</button>').join('')) + '</div>' +
     '<div class="seg" role="group" aria-label="Period">' + (forced ? '<span class="on">All time</span>' :
       '<button class="' + (S.view !== 'all' ? 'on' : '') + '" data-a="view" data-v="month" aria-pressed="' + (S.view !== 'all') + '">' + esc(monthLabel(S.month, true).split(' ')[0]) + '</button><button class="' + (S.view === 'all' ? 'on' : '') + '" data-a="view" data-v="all" aria-pressed="' + (S.view === 'all') + '">All time</button>') + '</div></div>';
   const chips = [];
@@ -1023,7 +1029,7 @@ function incRow(i){
   return '<button class="tx' + (i.pair ? ' done' : '') + '" data-a="inc" data-r="' + i.row + '" style="--c:' + col + '">' + ic('transfer', col) +
     '<div class="l"><div class="m">' + esc(i.from || 'Transfer in') + (i.pair ? '<span class="tag ok">Paid back</span>' : '') + '</div><div class="c"><i></i>' +
     (i.pair ? 'Pays back ' + esc(i.pair.merchant || 'Unnamed') + ' · ' + esc(incAcctOf(i))
-      : incInScope(i) ? 'Received · ' + esc(incAcctOf(i)) : 'In ' + esc(incAcctOf(i)) + ' · not counted here') + ' · ' + esc(i.dt.time) + '</div></div>' +
+      : incInScope(i) ? (transferIn(i) ? esc(xferCat() || 'Transfers') : 'Received') + ' · ' + esc(incAcctOf(i)) : 'In ' + esc(incAcctOf(i)) + ' · not counted here') + ' · ' + esc(i.dt.time) + '</div></div>' +
     '<div class="a num in' + (!i.pair && !incInScope(i) ? ' off' : '') + '"><span class="v">+' + esc(fmt(i.amount)) + '</span></div></button>';
 }
 

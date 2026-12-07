@@ -31,6 +31,7 @@ ID `1zH7kfHWunkIZUnNV8imqYaBR3KNLhMzzhkR3pUxWe5o`, timezone Asia/Muscat, currenc
 - **Income** — A Date · B Amount · C From · D Source · E Account (blank = first account without a monthly amount) · F Pay-back link (`S:<id>` = pays back that Log row, `no` = not a payback)
 - **Budgets** — A Category · B Monthly budget · C Icon key
 - **Accounts** — A Name · B Icon key · C Monthly amount (currently `Allowance` 70, `Main` blank) · D Card last 4 digits · E Card expiry (kept in the Sheet; no longer shown or edited in the app)
+- **Transfers** — a Budgets category (icon `transfer`) for money sent to people; the rule `transfer to → Transfers` files bank-SMS "Transfer to …" rows. Money people send you (every Income row except deposits/salary/cash, `transferIn`) shows as Transfers too: tapping the Transfers card lists both ways (All / Sent / Received) and the card shows "+x received". Transfers still count as spending.
 - **Rules** — A keyword · B category (merchant → category learning; app adds a rule when an SMS row's category changes)
 - **Settings** — B1 monthly allowance (kept in sync with the Allowance account), B2/B3 month bounds
 - **Dashboard** — formulas only
