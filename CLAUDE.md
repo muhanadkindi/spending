@@ -62,7 +62,7 @@ No `alert/confirm/prompt` — use the bottom sheet and two-tap confirmations (`a
 - The older ntfy route (`checkUncategorised` trigger in Code.gs) still works; once app pushes are on, delete that trigger so alerts don't come twice.
 
 ## Location
-- Log H holds `lat,lon` (`parseLoc` reads it). Purchases added in the app save the phone's location (fetched when the add sheet opens; menu switch "Save location with purchases", `localStorage` `sp-loc`). A transaction's sheet shows it with an Apple Maps link, or offers "Use where I am".
+- Log H holds `lat,lon` (`parseLoc` reads it). Purchases added in the app save the phone's location (fetched when the add sheet opens; menu switch "Save location with purchases", `localStorage` `sp-loc`). A transaction's sheet shows it with an "Open in Google Maps" link (tries the app's `comgooglemaps://` scheme, falls back to the Google Maps web link after 1.5 s), or offers "Use where I am".
 - Bank-SMS purchases: after the Shortcut logs the SMS, it calls the "spending" Web app with `{k, fn:'apiLocate', args:[lat, lon]}`. `apiLocate` in Code.gs fills H on the newest Log row that has none, if that row is from the last 30 minutes.
 
 ## Icon and widget
