@@ -30,7 +30,7 @@ ID `1zH7kfHWunkIZUnNV8imqYaBR3KNLhMzzhkR3pUxWe5o`, timezone Asia/Muscat, currenc
 - **Log** — A Date · B Amount · C Merchant · D Category · E Source (`sms`/`app`) · F Account (blank = first account with a monthly amount) · G Pay-back link (`S:<id>` = settled with the Income row holding the same token, `owed` = someone will pay it back) · H Location (`lat,lon`)
 - **Income** — A Date · B Amount · C From · D Source · E Account (blank = first account without a monthly amount) · F Pay-back link (`S:<id>` = pays back that Log row, `no` = not a payback)
 - **Budgets** — A Category · B Monthly budget · C Icon key
-- **Accounts** — A Name · B Icon key · C Monthly amount (currently `Allowance` 70, `Main` blank) · D Card last 4 digits · E Card expiry (shown on the account cards)
+- **Accounts** — A Name · B Icon key · C Monthly amount (currently `Allowance` 70, `Main` blank) · D Card last 4 digits · E Card expiry (kept in the Sheet; no longer shown or edited in the app)
 - **Rules** — A keyword · B category (merchant → category learning; app adds a rule when an SMS row's category changes)
 - **Settings** — B1 monthly allowance (kept in sync with the Allowance account), B2/B3 month bounds
 - **Dashboard** — formulas only
@@ -40,17 +40,18 @@ Dates come back from `apiGet` as display strings (e.g. `04 Nov 2026  14:37` or `
 Dark fintech look: near-black background with a purple glow and faint curved lines (`#bg`, drawn by `bgLines()`), Space Grotesk, moderately rounded corners (`--r` 16px cards, `--rb` 12px buttons — not pills), faded decimals on big amounts (`money()`). Dark only (no theme switch).
 - Accent purple `--acc #B987FF` / `--acc2 #8B5CF6`; income `--good`, over budget / danger `--bad`.
 - Category colours: `CAT_COLORS` in Budgets order (`catColor`), checked for colour-blind separation on the dark surface; Other/Uncategorised are grey. Transactions use their category colour for the icon tile and dot.
-- Accounts are bank-style cards (`.acard`, colour from `ACCT_COLORS`); tapping one picks the account in view.
-- Sections: header (menu / search / bell with needs-category count), balance + month, cards, pay-back suggestion, Spending chart (week/month/3 months/year, tap to read a value), month overview tiles, category cards with % and a vertical bar, transactions (All / Spendings / Incomes). In a card's view, transfers in show if they landed on that card, pay back one of its purchases, or could (`incShown`).
+- Accounts are slim cards (`.acard`: name, amount left/spent, edit; colour from `ACCT_COLORS`); tapping one picks the account in view and scrolls it into view. "All accounts" only adds up spending (no allowance maths across accounts) and lists each allowance's left.
+- Contrast floor: text ≥4.5:1 (`--dim` is #827F8C); dark text (#1A0F2E) on purple buttons; category cards are deep enough for white text. One segmented control style (`.seg`); tap targets ≥44pt.
+- Sections: header (menu / search / bell with needs-category count), balance + month with "x a day for the next n days" (red run-out date when the pace overspends), needs-category banner, cards, pay-back suggestion, Spending chart (month view of an allowance account = spending so far vs a dashed on-track line; week/3 months/year = per period; tap to read a value), 4 overview tiles (Spent vs the same days last month, Received, pace, Owed to you), category cards with % and a vertical bar, transactions (All / Spent / Received · month / All time). Search shows only the search box and its results. In a card's view, transfers in show if they landed on that card, pay back one of its purchases, or could (`incShown`).
 
 ## Paid back (settle)
-An expense and a transfer-in cancel out: settled expenses count only `amount − payback` (`t.net`), settled income counts only any excess (`i.net`). `suggestions()` asks about recent transfers that are within 20% (or 0.300) of an unsettled purchase from the 60 days before; tapping a transaction or income also lists candidates. The Sheet's own Dashboard formulas don't know about settlement.
-No `alert/confirm/prompt` — use the bottom sheet and two-tap confirmations. Escape all Sheet values (`esc`) before inserting into HTML.
+One word in the UI: "paid back" (never settle/unsettle). An expense and a transfer-in cancel out: settled expenses count only `amount − payback` (`t.net`), settled income counts only any excess (`i.net`). `suggestions()` asks about recent transfers that are within 20% (or 0.300) of an unsettled purchase from the 60 days before; tapping a transaction or income also lists candidates. In a purchase's sheet the "Someone will pay me back" switch and the picked transfer are part of the form and are written on Save. On the suggestion card, "No, show another"/"Not this one" only skips on this phone (`localStorage` `sp-sugskip`); "This transfer isn't a payback" writes Income F `no`. The Sheet's own Dashboard formulas don't know about settlement.
+No `alert/confirm/prompt` — use the bottom sheet and two-tap confirmations (`armed()`, resets after 3 s). Every write goes through `guard()`: one at a time (`BUSY`), the tapped button shows "Saving…", errors stay in the open sheet (`sheetErr`), and reversible changes (paid back, delete, not-a-payback, quick category, removals) get an Undo toast. A dismissed add sheet keeps a draft (`S.draft`). Escape all Sheet values (`esc`) before inserting into HTML.
 
 ## "Needs a category" notifications
 - A Log row needs a category when Source isn't `app` and Category is blank or `Other`.
 - `apps-script/Code.gs`: `setupNotifications()` (run once from the editor) installs a 5-minute trigger for `checkUncategorised`, which pushes new rows to ntfy.sh topic `NTFY_TOPIC` (keep the real topic out of the repo, like `APP_KEY`). Already-notified rows are remembered in Script Properties `uncatSeen` (date|amount|merchant).
-- Tapping a push opens `index.html#todo`, which filters Transactions to rows that need a category. The app also shows a red "needs a category" banner under the hero.
+- Tapping a push opens `index.html#todo`, which filters Transactions to rows that need a category. The app also shows a red "needs a category" banner under the hero (count across all accounts); in the `#todo` view each row gets 4 one-tap categories (`quickCats`, learns the rule like an edit).
 
 ## Push notifications from the app (Netlify)
 - `push/` is a separate Netlify project, **spending-push-6e7f** (https://spending-push-6e7f.netlify.app), deployed with the Netlify MCP `deploy-site` command from inside `push/`. It is not built by GitHub Pages.
