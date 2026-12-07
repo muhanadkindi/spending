@@ -18,6 +18,15 @@ export default async (req: Request) => {
   const key = Netlify.env.get("APP_KEY")
   if (!key || !d || d.k !== key) return out({ ok: false, error: "Unauthorized" }, 401)
 
+  // status for troubleshooting: how many phones are saved and whether the Sheet link is known
+  if (d.action === "status") {
+    const { blobs } = await subsStore().list()
+    const st = stateStore()
+    const web = await st.get("webapp", { type: "json" })
+    const seen = await st.get("seen", { type: "json" })
+    return out({ ok: true, phones: blobs.length, webapp: !!(web && web.url), seen: Array.isArray(seen) ? seen.length : null })
+  }
+
   const sub = d.sub
   if (!sub || typeof sub.endpoint !== "string" || !/^https:\/\//.test(sub.endpoint) || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) {
     return out({ ok: false, error: "Missing subscription" }, 400)
