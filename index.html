@@ -148,9 +148,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .tile .v{font-size:20px;font-weight:700;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile .v small{display:block;margin-top:2px;font-size:13px;color:var(--mute);font-weight:500;letter-spacing:0;overflow:hidden;text-overflow:ellipsis}
 .tile.acc{background:linear-gradient(150deg,rgba(185,135,255,.18),var(--card) 65%)}
-.tile.bad{background:linear-gradient(150deg,rgba(242,114,122,.2),var(--card) 70%);border-color:rgba(242,114,122,.35)}
-.tile.bad .v{color:var(--bad)}
-.tile.bad .k,.tile.bad .t{color:#F7A3A8}
+.tile .v small.bad{color:#F7A3A8;white-space:normal}
 .tile[data-a]{cursor:pointer}
 
 /* category cards */
@@ -169,7 +167,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .cc .bg svg{width:56px;height:56px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .cc .ed{position:absolute;right:4px;top:4px;width:30px;height:30px;display:none}
 /* over budget: a white flag with dark red text reads on every category colour, not just bolder text */
-.cc.over .p{display:inline-flex;align-items:center;gap:4px;margin-top:6px;padding:2px 7px 2px 5px;border-radius:6px;background:#fff;color:#A3162A;font-weight:700}
+.cc.over .p{white-space:nowrap;font-size:12px;display:inline-flex;align-items:center;gap:4px;margin-top:6px;padding:2px 7px 2px 5px;border-radius:6px;background:#fff;color:#A3162A;font-weight:700}
 .cc.over .p .i{width:13px;height:13px;stroke-width:2.4}
 .cc.add{background:transparent;border:1.5px dashed var(--line2);box-shadow:none;color:var(--mute);display:grid;place-items:center;font-weight:600;width:96px}
 
@@ -862,13 +860,16 @@ function render(){
   html += overviewHtml(c, T, left);
 
   // categories
-  const shown = (c.useB ? c.cats.filter(k => k.budget > 0 || k.spent > 0) : c.cats.filter(k => k.spent > 0)).sort((a, b) => (b.spent > 0) - (a.spent > 0));
+  // over budget first, then the most used: what needs attention is never off the edge
+  const used = k => k.budget > 0 ? k.spent / k.budget : (c.spent > 0 ? k.spent / c.spent : 0);
+  const shown = (c.useB ? c.cats.filter(k => k.budget > 0 || k.spent > 0) : c.cats.filter(k => k.spent > 0))
+    .sort((a, b) => ((b.budget > 0 && b.spent > b.budget) - (a.budget > 0 && a.spent > a.budget)) || ((b.spent > 0) - (a.spent > 0)) || used(b) - used(a));
   html += '<div class="sec"><div class="sh"><h2>Categories</h2>' + (S.filter && S.filter !== UNC ? '<button class="r" data-a="clearfilter">Show all</button>' : '') + '</div><div class="cats">';
   if (!shown.length) html += '<div class="empty" style="flex:1">No spending this month.</div>';
   shown.forEach(k => {
     const has = k.budget > 0, p = has ? k.spent / k.budget * 100 : (c.spent > 0 ? k.spent / c.spent * 100 : 0), isOver = has && k.spent > k.budget;
     html += '<div class="cc press' + (isOver ? ' over' : '') + (S.filter && S.filter !== k.name ? ' dim' : '') + '" role="button" tabindex="0" data-a="filter" data-n="' + esc(k.name) + '" style="--c:' + catColor(k.name) + '">' +
-      '<div class="n">' + esc(k.name) + '</div><div class="p num">' + (has ? (isOver ? ui('alert') + 'over by ' + esc(fmt(k.spent - k.budget)) : 'spent ' + Math.round(p) + '%') : Math.round(p) + '% of spending') + '</div>' +
+      '<div class="n">' + esc(k.name) + '</div><div class="p num">' + (has ? (isOver ? ui('alert') + esc(fmt(k.spent - k.budget)) + ' over' : 'spent ' + Math.round(p) + '%') : Math.round(p) + '% of spending') + '</div>' +
       '<span class="bg">' + svg(catIcon(k.name)) + '</span>' +
       '<div class="bar"><i style="height:' + Math.min(100, p) + '%"></i></div>' +
       '<div class="a num">' + esc(fmt(k.spent)) + (has ? '<small>of ' + esc(fmt(k.budget)) + '</small>' : '<small>no budget</small>') + '</div></div>';
@@ -920,13 +921,16 @@ function overviewHtml(c, T, left){
   const spentD = prevSpent >= 1 ? pctTxt(c.spent, prevSpent) : null;
   const delta = (d, good) => d === null || Math.abs(d) > 300 ? '' : '<span class="d ' + (d >= 0 ? (good ? 'gup' : 'up') : (good ? 'gdown' : 'down')) + '">' + (d >= 0 ? '+' : '') + d + '%</span>';
   const tile = (cls, icon, d, k, v, extra) => '<div class="tile ' + cls + '"' + (extra || '') + '><div class="t">' + ui(icon) + d + '</div><div><div class="k">' + k + '</div><div class="v num">' + v + '</div></div></div>';
-  const pace = elapsed > 0 ? c.spent / elapsed * dim : 0;
   let h = '<div class="sec"><div class="sh"><h2>' + esc(monthLabel(S.month).split(' ')[0]) + ' overview</h2><span class="r">vs ' + esc(vsLabel) + '</span></div><div class="ov">';
   h += tile('', 'up', delta(spentD, false), 'Spent', esc(fmt(c.spent)) + '<small>' + c.tx.length + (c.tx.length === 1 ? ' purchase' : ' purchases') + '</small>');
   h += tile('', 'down', '', 'Received', '+' + esc(fmt(c.received)));
-  if (isCur && T > 0) {
-    const off = pace > T;   // the one number that should worry you gets the colour
-    h += tile(off ? 'bad' : '', 'trend', '', off ? 'On pace to overspend by' : 'On pace for', off ? esc(fmt(pace - T)) : esc(fmt(pace)) + '<small>of ' + esc(fmt(T)) + '</small>');
+  if (isCur) {
+    // today, against what's left per day (counting today); the pace itself is said once, under the balance
+    const today = c.tx.filter(t => t.dt.d === elapsed).reduce((a, t) => a + t.net, 0);
+    const perDay = T > 0 ? Math.max(0, T - (c.spent - today)) / (dim - elapsed + 1) : 0;
+    const sub = T > 0 ? (today > perDay ? '<small class="bad">' + esc(fmt(today - perDay)) + ' over today’s ' + esc(fmt(perDay)) + '</small>' : '<small>of ' + esc(fmt(perDay)) + ' for today</small>')
+      : '<small>' + esc(fmt(c.spent / Math.max(1, elapsed))) + ' a day on average</small>';
+    h += tile('', 'cal', '', 'Today', esc(fmt(today)) + sub);
   } else h += tile('', 'trend', '', 'Average / day', esc(fmt(c.spent / Math.max(1, elapsed))));
   h += tile('', 'handshake', '', 'Owed to you', esc(fmt(owedSum)) + (owed.length ? '<small>' + owed.length + (owed.length === 1 ? ' purchase' : ' purchases') + ' →</small>' : ''),
     owed.length ? ' role="button" tabindex="0" data-a="owed"' : '');
