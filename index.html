@@ -91,7 +91,11 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .acard.on{box-shadow:0 10px 24px -14px var(--c)}
 .acard::before{content:'';position:absolute;inset:0;pointer-events:none;
   background:repeating-radial-gradient(circle at 115% 130%,transparent 0 18px,rgba(255,255,255,.05) 18px 19px)}
-.acard>*{position:relative}
+.acard>*{position:relative;z-index:1;pointer-events:none}
+/* one real button covers the card (scope); the edit button sits above it, never inside it */
+.acard>.ac-hit{position:absolute;inset:0;z-index:0;pointer-events:auto;border-radius:inherit}
+.acard>.ac-hit:focus-visible{outline-offset:-3px}
+.ac-more{pointer-events:auto}
 .ac-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .ac-name{font-size:15px;font-weight:600}
 .ac-more{width:44px;height:44px;margin:-12px -14px -8px 0;border-radius:8px;display:grid;place-items:center;color:rgba(255,255,255,.75)}
@@ -158,6 +162,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .cc{flex:none;width:128px;height:176px;border-radius:18px;padding:13px 12px 12px 13px;position:relative;overflow:hidden;text-align:left;scroll-snap-align:start;cursor:pointer;color:#fff;
   background:linear-gradient(165deg,color-mix(in oklab,var(--c) 75%,#000),color-mix(in oklab,var(--c) 50%,#000));box-shadow:0 12px 26px -16px var(--c)}
 .cc.dim{filter:saturate(.2) brightness(.7)}
+.cc.dim .p,.cc.dim .a small{color:#fff}   /* full white so dimmed cards keep 4.5:1 */
 .cc .n{font-size:15px;font-weight:700;line-height:1.15;padding-right:16px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cc .p{font-size:12.5px;font-weight:500;color:rgba(255,255,255,.9);margin-top:5px}
 .cc .a{position:absolute;left:13px;bottom:12px;font-size:15px;font-weight:700;letter-spacing:-.01em}
@@ -843,11 +848,13 @@ function render(){
   // account cards
   html += '<div class="cards" id="cards">' + c.accts.map(a => {
     const amt = a.monthly > 0 ? '<span class="num">' + money(a.monthly - a.spent) + '</span><em>' + (a.spent > a.monthly ? 'over' : 'left') + '</em>' : '<span class="num">' + money(a.spent) + '</span><em>spent</em>';
-    return '<div class="acard' + (S.scope === a.name ? ' on' : '') + '" role="button" tabindex="0" data-a="scope" data-n="' + esc(a.name) + '" style="--c:' + acctColor(a.name) + '">' +
-      '<div class="ac-top"><span class="ac-name">' + esc(a.name) + '</span><button class="ac-more" data-a="acct-edit" data-n="' + esc(a.name) + '" aria-label="Edit card">' + ui('more') + '</button></div>' +
+    const label = a.name + ', ' + fmt(a.monthly > 0 ? a.monthly - a.spent : a.spent) + (a.monthly > 0 ? (a.spent > a.monthly ? ' over' : ' left') : ' spent');
+    return '<div class="acard' + (S.scope === a.name ? ' on' : '') + '" style="--c:' + acctColor(a.name) + '">' +
+      '<button class="ac-hit" data-a="scope" data-n="' + esc(a.name) + '" aria-pressed="' + (S.scope === a.name) + '" aria-label="' + esc(label) + '"></button>' +
+      '<div class="ac-top"><span class="ac-name">' + esc(a.name) + '</span><button class="ac-more" data-a="acct-edit" data-n="' + esc(a.name) + '" aria-label="Edit ' + esc(a.name) + '">' + ui('more') + '</button></div>' +
       '<div class="ac-amt">' + amt + '</div></div>';
   }).join('') +
-    '<div class="acard all' + (!S.scope ? ' on' : '') + '" role="button" tabindex="0" data-a="scope" data-n=""><div class="ac-top"><span class="ac-name">All accounts</span></div>' +
+    '<div class="acard all' + (!S.scope ? ' on' : '') + '"><button class="ac-hit" data-a="scope" data-n="" aria-pressed="' + !S.scope + '" aria-label="All accounts"></button><div class="ac-top"><span class="ac-name">All accounts</span></div>' +
     '<div class="ac-amt"><span class="num">' + money(c.accts.reduce((s, a) => s + a.spent, 0)) + '</span><em>spent</em></div></div>' +
     '<button class="acard add press" data-a="addacct">' + ui('plus') + 'Add card</button></div>';
 
@@ -882,7 +889,7 @@ function render(){
       '<div class="bar"><i style="height:' + Math.min(100, p) + '%"></i></div>' +
       '<div class="a num">' + esc(fmt(k.spent)) + (has ? '<small>of ' + esc(fmt(k.budget)) + '</small>' : '<small>no budget</small>') + '</div></div>';
   });
-  html += '<button class="cc add press" data-a="addcat">' + ui('plus') + '</button></div>' +
+  html += '<button class="cc add press" data-a="addcat" aria-label="Add category">' + ui('plus') + '</button></div>' +
     (S.filter && S.filter !== UNC && S.budgets.some(b => b.name === S.filter) ? '<button class="more-btn press" data-a="budget" data-n="' + esc(S.filter) + '">Edit ' + esc(S.filter) + ' budget</button>' : '') + '</div>';
 
   // transactions
