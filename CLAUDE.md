@@ -27,11 +27,12 @@ API functions: `apiGet(k, ranges[])` (display values, trailing blank rows trimme
 
 ## Google Sheet "Expense Tracker"
 ID `1zH7kfHWunkIZUnNV8imqYaBR3KNLhMzzhkR3pUxWe5o`, timezone Asia/Muscat, currency OMR (3 decimals).
-- **Log** — A Date · B Amount · C Merchant · D Category · E Source (`sms`/`app`) · F Account (blank = first account with a monthly amount) · G Pay-back link (`S:<id>` = settled with the Income row holding the same token, `owed` = someone will pay it back) · H Location (`lat,lon`)
+- **Log** — A Date · B Amount · C Merchant · D Category · E Source (`sms`/`app`) · F Account (blank = first account with a monthly amount) · G Pay-back link (`S:<id>` = settled with the Income row holding the same token, `owed` = someone will pay it back) · H Location (`lat,lon`) · I Note (free text, searchable; split rows say `Split from <total>`)
 - **Income** — A Date · B Amount · C From · D Source · E Account (blank = first account without a monthly amount) · F Pay-back link (`S:<id>` = pays back that Log row, `no` = not a payback)
 - **Budgets** — A Category · B Monthly budget · C Icon key
 - **Accounts** — A Name · B Icon key · C Monthly amount (currently `Allowance` 70, `Main` blank) · D Card last 4 digits · E Card expiry (kept in the Sheet; no longer shown or edited in the app)
 - **Transfers** — a Budgets category (icon `transfer`) for money sent to people; the rule `transfer to → Transfers` files bank-SMS "Transfer to …" rows. Money people send you (every Income row except deposits/salary/cash, `transferIn`) shows as Transfers too: tapping the Transfers card lists both ways (All / Sent / Received) and the card shows "+x received". Transfers still count as spending.
+- **Names** — A name key (lowercase cleaned bank name, or the app merchant) · B display name. The app shows `cleanName()` of bank merchants (drops PO BOX, city, OMAN, LLC…, title-cases); Rename in a transaction's sheet writes here and renames every row with that key. Merchant in Log is never changed.
 - **Rules** — A keyword · B category (merchant → category learning; app adds a rule when an SMS row's category changes)
 - **Settings** — B1 monthly allowance (kept in sync with the Allowance account), B2/B3 month bounds
 - **Dashboard** — formulas only
@@ -48,6 +49,12 @@ Dark fintech look: near-black background with a purple glow and faint curved lin
 ## Paid back (settle)
 One word in the UI: "paid back" (never settle/unsettle). An expense and a transfer-in cancel out: settled expenses count only `amount − payback` (`t.net`), settled income counts only any excess (`i.net`). `suggestions()` asks about recent transfers that are within 20% (or 0.300) of an unsettled purchase from the 60 days before; tapping a transaction or income also lists candidates. Paid back is always pick-then-Save: in a purchase's sheet the "Someone will pay me back" switch and the picked transfer, in a transfer's sheet the picked purchase. "This transfer isn't a payback" is a text action (Income F `no`), not a switch. A transfer shown in an account's view that landed elsewhere says "In <account> · not counted here". On the suggestion card, "No, show another"/"Not this one" only skips on this phone (`localStorage` `sp-sugskip`); "This transfer isn't a payback" writes Income F `no`. The Sheet's own Dashboard formulas don't know about settlement.
 No `alert/confirm/prompt` — use the bottom sheet and two-tap confirmations (`armed()`, resets after 3 s). Every write goes through `guard()`: one at a time (`BUSY`), the tapped button shows "Saving…", errors stay in the open sheet (`sheetErr`), and reversible changes (paid back, delete, not-a-payback, quick category, removals) get an Undo toast. A dismissed add sheet keeps a draft (`S.draft`). Escape all Sheet values (`esc`) before inserting into HTML.
+
+## Everyday features
+- **Split**: "Split this purchase" in a purchase's sheet keeps your share on the row (B) and appends the rest as a new Log row (Source `app`, same date/merchant/category/account, G `owed` if the switch is on, I `Split from <total>`). Undo deletes that row and restores B.
+- **Bills to come** (`billsDue()`, current month only): a merchant (by name key) whose latest charge last month was category Bills, or that charged once in each of the two months before with a similar amount (±max(0.5, 15%)). It drops off once this month has a similar charge. The per-day amount under the balance and in the Today tile is (left − bills to come) ÷ days left; tapping the line lists them. The widget's `compute()` mirrors this.
+- **Pull to refresh**: pull down at the top (no sheet open) past 90px → `load()`.
+- **Hide amounts**: menu switch (`localStorage` `sp-hide`) blurs every `.num` in the app; tapping the balance shows them for 10 s (`body.peek`).
 
 ## "Needs a category" notifications
 - A Log row needs a category when Source isn't `app` and Category is blank or `Other`.

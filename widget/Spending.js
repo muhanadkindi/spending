@@ -60,6 +60,29 @@ function ym(v) {
   if ((m = v.match(/^([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/)) && MON[m[1].toLowerCase()]) return [+m[3], MON[m[1].toLowerCase()], +m[2]];
   return null;
 }
+// Same as cleanName in index.html: bank names → one name per merchant (used to spot monthly bills).
+function cleanName(raw){
+  let s = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  const title = x => x.split(' ').map(w => /^[A-Z0-9&'.…\-]{2,4}$/.test(w) && !/[AEIOUY]/.test(w.replace(/[^A-Z]/g, '')) ? w
+    : w.toLowerCase().replace(/(^|[\-'(])\p{L}/gu, c => c.toUpperCase())).join(' ');
+  const t = s.match(/^transfer to (.*)$/i);
+  if (t) return 'Transfer to ' + title(t[1].replace(/[X#]{3,}/g, '…'));
+  if (/\.com\b/i.test(s)) return title(s.split(/[\s\/]/)[0].replace(/\.com$/i, ''));   // APPLE.COM/BILL ITUNES.COM IE → Apple
+  const po = s.search(/\s(P\.?\s?O\.?)(\s|BOX|$)/i);
+  if (po > 0) s = s.slice(0, po);                                     // … PO BOX 124 MUSC · … P O BOX 153 PCMUSC · … PO MUSC
+  else if (/^[^a-z]+ [A-Z][a-z]{1,3}$/.test(s)) s = s.replace(/ [A-Z][a-z]{1,3}$/, '');   // "… SPC Ma", "… CO Amer"
+  else if (/AL [A-Za-z]$/.test(s) && s.length > 6) s = s.replace(/\s?AL [A-Za-z]$/, '');   // city "AL M…" at the end
+  else {
+    const head = s.slice(0, -4), tail = s.slice(-4);
+    if (/^[A-Za-z]{4}$/.test(tail) && head.length >= 23 && !/\s$/.test(head)) {   // 23-char name glued to a 4-letter city: last word may be cut
+      s = head; const w = s.split(' '); if (w.length > 2 && w[w.length - 1].length < 6) s = w.slice(0, -1).join(' ');
+    } else if (/^[A-Za-z]{4}$/.test(tail) && /\s$/.test(head) && /\S\s\S/.test(head.trim())) s = head;
+  }
+  s = s.trim().replace(/(\s+(OMAN|OM))+$/i, '').replace(/[\s-]+\d+$/, '').replace(/\s+-\s*|\s*-\s+/g, ' ')
+       .replace(/\s+(LLC|SPC|SAOG|SAOC|CO|EST|WLL)\.?$/i, '').replace(/\s+AL$/i, '').trim();
+  return title(s) || String(raw);
+}
 // Mirrors the app: allowance account = first account with a monthly amount; blank account = that one;
 // a purchase settled with a transfer-in (same S:<id> token in Log G and Income F) only counts amount − payback.
 function compute(raw) {
@@ -70,12 +93,15 @@ function compute(raw) {
   inc.forEach(r => { const t = String((r && r[5]) || '').trim(); if (/^S:/.test(t) && !(t in back)) back[t] = num(r[1]); });
   const now = new Date(), Y = now.getFullYear(), M = now.getMonth() + 1, D = now.getDate();
   let spent = 0, today = 0, todo = 0, last = null;
+  const byName = {}, cur = Y * 12 + M;
   log.forEach(r => {
     if (!r || !r[0] || r[1] === '' || r[1] == null) return;
     const cat = String(r[3] || '').trim(), src = String(r[4] || '').trim();
     if (src !== 'app' && (!cat || cat === 'Other')) todo++;
     const d = ym(r[0]); if (!d) return;
     const acct = String(r[5] || '').trim() || main.name;
+    if (acct === main.name) { const k = (src === 'app' ? String(r[2] || '').trim() : cleanName(r[2])).toLowerCase();
+      (byName[k] = byName[k] || []).push({ mk: d[0] * 12 + d[1], d: d[2], amount: num(r[1]), cat }); }
     if (acct !== main.name || d[0] !== Y || d[1] !== M) return;
     const tok = String(r[6] || '').trim();
     const net = Math.max(0, num(r[1]) - (/^S:/.test(tok) && tok in back ? back[tok] : 0));
@@ -83,8 +109,18 @@ function compute(raw) {
     if (d[2] === D) today += net;
     last = { merchant: String(r[2] || ''), amount: num(r[1]) };
   });
+  // Bills to come, as billsDue() in the app: last month's Bills charge, or one similar charge in each of the
+  // two months before; dropped once this month has a similar charge. Kept out of the per-day amount.
+  const near = (a, b) => Math.abs(a - b) <= Math.max(0.5, b * 0.15);
+  let due = 0;
+  Object.values(byName).forEach(list => {
+    const prev = list.filter(x => x.mk === cur - 1), prev2 = list.filter(x => x.mk === cur - 2);
+    const lastB = prev.sort((a, b) => b.d - a.d)[0]; if (!lastB) return;
+    const monthly = lastB.cat === 'Bills' || (prev.length === 1 && prev2.length === 1 && near(prev2[0].amount, lastB.amount));
+    if (monthly && !list.some(x => x.mk === cur && near(x.amount, lastB.amount))) due += lastB.amount;
+  });
   const dim = new Date(Y, M, 0).getDate();
-  return { name: main.name, monthly: main.monthly, spent, left: main.monthly - spent, today, todo, last,
+  return { name: main.name, monthly: main.monthly, spent, left: main.monthly - spent, due, today, todo, last,
     daysLeft: dim - D + 1, month: now.toLocaleDateString('en-GB', { month: 'short' }), at: Date.now() };
 }
 const fm = FileManager.local();
@@ -150,7 +186,8 @@ function build(s, family, stale) {
     col.addSpacer(4);
     text(col, s.monthly > 0 ? 'Spent ' + f3(s.spent) + ' of ' + f3(s.monthly) : 'Spent ' + f3(s.spent), Font.mediumSystemFont(13), C.ink, 1);
     col.addSpacer(3);
-    if (s.monthly > 0 && !over) text(col, f3(s.left / Math.max(1, s.daysLeft)) + ' / day for ' + s.daysLeft + ' days', Font.systemFont(12), C.mute, 1);
+    const free = s.left - (s.due || 0);
+    if (s.monthly > 0 && !over) text(col, free >= 0 ? f3(free / Math.max(1, s.daysLeft)) + ' / day for ' + s.daysLeft + ' days' + (s.due ? ' · after bills' : '') : 'Bills to come exceed what’s left', Font.systemFont(12), free >= 0 ? C.mute : C.over, 1);
     if (over) text(col, 'Over by ' + f3(-s.left), Font.semiboldSystemFont(12), C.over, 1);
     col.addSpacer(3);
     text(col, 'Today ' + f3(s.today), Font.systemFont(12), C.mute, 1);
