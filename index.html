@@ -648,7 +648,9 @@ function compute(){
 }
 
 /* ---------- look ---------- */
-const CAT_COLORS = ['#22B07D', '#8B7CF6', '#E0608A', '#4F8FE8', '#C98A26', '#1FA9B8', '#E0743A', '#A97EE8']; // checked for colour-blind separation on the dark surface
+// Same colour-blind-checked set, reordered: the first categories avoid the accent purple, the over-budget red
+// and the income green, which only come back for a 6th–8th category.
+const CAT_COLORS = ['#4F8FE8', '#E0743A', '#1FA9B8', '#C98A26', '#A97EE8', '#E0608A', '#22B07D', '#8B7CF6'];
 const GREY = '#77737F';
 const catColor = n => {
   if (!n || n === 'Other' || n === 'Uncategorised') return GREY;
@@ -971,7 +973,7 @@ function txRow(t){
     '<div class="a num"><span class="v">-' + esc(fmt(t.amount)) + '</span>' + (t.pair ? '<small>+' + esc(fmt(t.pair.amount)) + ' back</small>' : '') + '</div></button>';
 }
 function incRow(i){
-  const col = i.pair ? '#22B07D' : '#4F8FE8';
+  const col = '#5BD68A';   // money in is green everywhere: icon, amount, tag
   return '<button class="tx' + (i.pair ? ' done' : '') + '" data-a="inc" data-r="' + i.row + '" style="--c:' + col + '">' + ic('transfer', col) +
     '<div class="l"><div class="m">' + esc(i.from || 'Transfer in') + (i.pair ? '<span class="tag ok">Paid back</span>' : '') + '</div><div class="c"><i></i>' +
     (i.pair ? 'Pays back ' + esc(i.pair.merchant || 'Unnamed') : 'Income') + ' · ' + esc(incAcctOf(i)) + ' · ' + esc(i.dt.time) + '</div></div>' +
