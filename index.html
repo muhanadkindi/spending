@@ -338,7 +338,7 @@ function parseLink(v){
 }
 async function webApi(fn, args, cfg){
   cfg = cfg || CFG;
-  if (!cfg) throw new Error('NO_CFG');
+  if (!cfg) throw new Error('Not connected yet: paste your spending Web app link (…/exec?k=your key)');
   let r;
   try {
     r = await fetch(cfg.url, { method:'POST', redirect:'follow', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify({ k:cfg.key, fn, args }) });
@@ -505,6 +505,7 @@ let loading = null;
 function load(){ return loading || (loading = load_().finally(() => { loading = null; })); }
 async function load_(){
   S.error = null;
+  if (WEB && !CFG) return render();   // nothing to load until a link is connected
   try {
     const raw = await getMany(RANGES);
     ingest(raw);
