@@ -19,7 +19,7 @@
 <style>
 :root{
   --bg:#0E0D11; --card:#18171D; --card2:#201E26; --raise:#26242D; --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.12);
-  --ink:#F4F2F7; --mute:#8E8B98; --dim:#5E5B67;
+  --ink:#F4F2F7; --mute:#8E8B98; --dim:#827F8C;   /* dim ≥4.5:1 on cards and background */
   --acc:#B987FF; --acc2:#8B5CF6; --good:#5BD68A; --bad:#F2727A;
   --r:16px; --rb:12px; --rs:9px;
 }
@@ -40,6 +40,11 @@ input,select{font:inherit}
 .mute{color:var(--mute)}
 .press{transition:transform .12s ease,opacity .12s}
 .press:active{transform:scale(.97);opacity:.85}
+::selection{background:rgba(185,135,255,.35);color:#fff}
+input,select,textarea{caret-color:var(--acc)}
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:var(--rs)}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;scroll-behavior:auto!important}}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
 /* header */
@@ -79,8 +84,9 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .cards::-webkit-scrollbar{display:none}
 .acard{flex:none;width:min(60%,224px);min-height:96px;border-radius:var(--r);padding:12px 14px 13px;position:relative;overflow:hidden;scroll-snap-align:start;cursor:pointer;
   background:linear-gradient(135deg,color-mix(in oklab,var(--c) 55%,#1a1520) 0%,color-mix(in oklab,var(--c) 22%,#121016) 55%,#121016 100%);
-  border:1px solid color-mix(in oklab,var(--c) 45%,transparent);display:flex;flex-direction:column;justify-content:space-between;opacity:.5;transition:opacity .2s,transform .2s}
-.acard.on{opacity:1;box-shadow:0 10px 24px -14px var(--c)}
+  border:1px solid color-mix(in oklab,var(--c) 45%,transparent);display:flex;flex-direction:column;justify-content:space-between;transition:filter .2s,transform .2s}
+.acard:not(.on):not(.add){filter:saturate(.35) brightness(.8)}
+.acard.on{box-shadow:0 10px 24px -14px var(--c)}
 .acard::before{content:'';position:absolute;inset:0;pointer-events:none;
   background:repeating-radial-gradient(circle at 115% 130%,transparent 0 18px,rgba(255,255,255,.05) 18px 19px)}
 .acard>*{position:relative}
@@ -88,8 +94,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .ac-name{font-size:15px;font-weight:600}
 .ac-more{width:44px;height:44px;margin:-12px -14px -8px 0;border-radius:8px;display:grid;place-items:center;color:rgba(255,255,255,.75)}
 .ac-amt{font-size:22px;font-weight:700;letter-spacing:-.02em}
-.ac-amt small{font-size:inherit;color:rgba(255,255,255,.55);font-weight:600}
-.ac-amt em{font-style:normal;font-size:13px;font-weight:500;color:rgba(255,255,255,.6);letter-spacing:0;margin-left:6px}
+.ac-amt small{font-size:inherit;color:rgba(255,255,255,.62);font-weight:600}
+.ac-amt em{font-style:normal;font-size:13px;font-weight:500;color:rgba(255,255,255,.78);letter-spacing:0;margin-left:6px}
 .acard.all{--c:#6b6875}
 .acard.add{--c:#3a3842;opacity:1;background:transparent;border:1.5px dashed var(--line2);align-items:center;justify-content:center;gap:6px;color:var(--mute);font-weight:600;width:104px}
 
@@ -136,18 +142,19 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .tile.acc{background:linear-gradient(150deg,rgba(185,135,255,.18),var(--card) 65%)}
 .tile.bad{background:linear-gradient(150deg,rgba(242,114,122,.2),var(--card) 70%);border-color:rgba(242,114,122,.35)}
 .tile.bad .v{color:var(--bad)}
+.tile.bad .k,.tile.bad .t{color:#F7A3A8}
 .tile[data-a]{cursor:pointer}
 
 /* category cards */
 .cats{display:flex;gap:10px;overflow-x:auto;margin:0 -18px;padding:2px 18px 18px;scrollbar-width:none;scroll-snap-type:x proximity}
 .cats::-webkit-scrollbar{display:none}
 .cc{flex:none;width:128px;height:176px;border-radius:18px;padding:13px 12px 12px 13px;position:relative;overflow:hidden;text-align:left;scroll-snap-align:start;cursor:pointer;color:#fff;
-  background:linear-gradient(165deg,color-mix(in oklab,var(--c) 92%,#000),color-mix(in oklab,var(--c) 58%,#000));box-shadow:0 12px 26px -16px var(--c)}
-.cc.dim{opacity:.4}
+  background:linear-gradient(165deg,color-mix(in oklab,var(--c) 75%,#000),color-mix(in oklab,var(--c) 50%,#000));box-shadow:0 12px 26px -16px var(--c)}
+.cc.dim{filter:saturate(.2) brightness(.7)}
 .cc .n{font-size:15px;font-weight:700;line-height:1.15;padding-right:16px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.cc .p{font-size:12px;font-weight:500;opacity:.85;margin-top:5px}
+.cc .p{font-size:12.5px;font-weight:500;color:rgba(255,255,255,.9);margin-top:5px}
 .cc .a{position:absolute;left:13px;bottom:12px;font-size:15px;font-weight:700;letter-spacing:-.01em}
-.cc .a small{display:block;font-size:11.5px;font-weight:500;opacity:.8;letter-spacing:0}
+.cc .a small{display:block;font-size:12px;font-weight:500;color:rgba(255,255,255,.85);letter-spacing:0}
 .cc .bar{position:absolute;right:11px;top:14px;bottom:14px;width:5px;border-radius:3px;background:rgba(255,255,255,.25);overflow:hidden}
 .cc .bar i{position:absolute;left:0;right:0;bottom:0;border-radius:3px;background:#fff}
 .cc .bg{position:absolute;right:16px;bottom:34px;opacity:.22}
@@ -181,7 +188,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .tx .a small{display:block;font-size:11.5px;color:var(--dim);font-weight:500;margin-top:2px}
 .tx.done .m,.tx.done .a{opacity:.55}
 .tx.done .a .v{text-decoration:line-through;text-decoration-thickness:1.5px}
-.tag{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;padding:2px 6px;border-radius:5px;margin-left:6px;vertical-align:1px}
+.tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;padding:2px 6px;border-radius:5px;margin-left:6px;vertical-align:1px}
 .tag.ok{background:rgba(91,214,138,.16);color:var(--good)}
 .tag.need{background:rgba(242,114,122,.16);color:#F7A3A8}
 .tag.owe{background:rgba(201,138,38,.2);color:#E8B25C}
@@ -199,7 +206,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 
 /* fab */
 .fab{position:fixed;right:max(18px,calc(50% - 240px + 18px));bottom:calc(env(safe-area-inset-bottom) + 22px);width:60px;height:60px;border-radius:18px;
-  background:linear-gradient(145deg,var(--acc),var(--acc2));color:#fff;display:grid;place-items:center;box-shadow:0 14px 30px -10px rgba(139,92,246,.8)}
+  background:linear-gradient(145deg,var(--acc),#9B6BFA);color:#1A0F2E;display:grid;place-items:center;box-shadow:0 14px 30px -10px rgba(139,92,246,.8)}
 .fab{transition:transform .25s cubic-bezier(.2,.8,.2,1),opacity .2s}
 .fab.away{transform:translateY(calc(100% + 40px));opacity:0}
 .fab svg{width:26px;height:26px;stroke-width:2.2}
@@ -216,11 +223,13 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .field label{display:block;font-size:13px;font-weight:500;color:var(--mute);margin-bottom:6px}
 .field input,.field select{width:100%;font-size:16px;font-weight:500;color:var(--ink);background:var(--bg);border:1px solid var(--line2);border-radius:var(--rb);padding:12px 14px;outline:none;
   appearance:none;-webkit-appearance:none;min-height:50px;color-scheme:dark}
-.field input:focus,.field select:focus{border-color:var(--acc)}
+.field input:focus,.field select:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(185,135,255,.2)}
+.field input::placeholder{color:var(--dim)}
+.field select:has(option[value=""]:checked){color:var(--dim)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .btns{display:flex;gap:10px;margin-top:20px}
 .btn{flex:1;height:50px;border-radius:var(--rb);font-weight:600;font-size:15.5px;background:rgba(255,255,255,.07);border:1px solid var(--line)}
-.btn.primary{background:linear-gradient(145deg,var(--acc),var(--acc2));border:0;color:#fff}
+.btn.primary{background:linear-gradient(145deg,var(--acc),#9B6BFA);border:0;color:#1A0F2E}
 .btn.good{background:var(--good);border:0;color:#0B2415}
 .btn.danger{background:rgba(242,114,122,.14);border-color:rgba(242,114,122,.35);color:var(--bad);flex:0 0 auto;padding:0 16px}
 .btn.sm{height:44px;font-size:14px}
@@ -280,8 +289,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 <div class="wrap" id="app"><div class="skeleton">Loading…</div></div>
 <button class="fab press" id="fab" aria-label="Add transaction" hidden><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
 <div id="scrim"></div>
-<div id="sheet" role="dialog" aria-modal="true"></div>
-<div id="toast"></div>
+<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-t" tabindex="-1"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 const SHEET_ID = '1zH7kfHWunkIZUnNV8imqYaBR3KNLhMzzhkR3pUxWe5o';
@@ -716,7 +725,7 @@ function chartHtml(){
   S.chartPts = pts.map((p, i) => ({ x:X(i) / W, y:Y(p.v), v:p.v, tip:p.tip }));
   const R = [['week', 'Week'], ['month', 'Month'], ['3m', '3 months'], ['year', 'Year']];
   return '<div class="sec"><div class="sh"><h2>Spending</h2><span class="r num">' + esc(fmt(total)) + ' OMR</span></div>' +
-    '<div class="chart" id="chart"><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-label="Spending over time">' +
+    '<div class="chart" id="chart"><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc(chartSummary(pts, total)) + '">' +
     '<defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B987FF" stop-opacity=".42"/><stop offset="1" stop-color="#B987FF" stop-opacity="0"/></linearGradient></defs>' +
     '<line x1="0" x2="' + W + '" y1="' + (H - bot) + '" y2="' + (H - bot) + '" stroke="rgba(255,255,255,.14)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>' +
     '<path d="' + area + '" fill="url(#ga)"/>' +
@@ -725,6 +734,11 @@ function chartHtml(){
     '</svg><div class="dotm" id="cd" hidden></div><div class="tip num" id="ct"></div>' +
     '<div class="ax">' + ax + '</div>' +
     '<div class="seg full" role="group" aria-label="Chart range">' + R.map(r => '<button class="' + (S.range === r[0] ? 'on' : '') + '" data-a="range" data-v="' + r[0] + '" aria-pressed="' + (S.range === r[0]) + '">' + r[1] + '</button>').join('') + '</div></div></div>';
+}
+// what the chart shows, for VoiceOver (the values are otherwise only readable by touch)
+function chartSummary(pts, total){
+  const top = pts.reduce((a, p) => p.v > a.v ? p : a, pts[0] || { v:0 });
+  return 'Spending chart: ' + fmt(total) + ' OMR in total' + (top && top.v > 0 ? ', highest ' + fmt(top.v) + ' on ' + top.tip : '');
 }
 function chartHover(ev){
   const c = $('#chart'); if (!c || !S.chartPts || !S.chartPts.length) return;
@@ -965,7 +979,13 @@ function incRow(i){
 }
 
 /* ---------- sheet (bottom drawer) ---------- */
-function openSheet(html, kind){ const s = $('#sheet'); s.innerHTML = html; s.dataset.kind = kind || ''; s.style.transform = ''; $('#scrim').classList.add('on'); s.classList.add('on'); }
+let sheetFrom = null;
+function openSheet(html, kind){
+  const s = $('#sheet'); if (!s.classList.contains('on')) sheetFrom = document.activeElement;
+  s.innerHTML = html; s.dataset.kind = kind || ''; s.style.transform = '';
+  const h = s.querySelector('h3'); if (h) h.id = 'sheet-t';
+  $('#scrim').classList.add('on'); s.classList.add('on'); s.focus({ preventScroll:true });
+}
 // keep a half-typed new purchase if the sheet is dismissed without Cancel or Save
 function closeSheet(discard){
   const s = $('#sheet');
@@ -976,6 +996,7 @@ function closeSheet(discard){
   }
   if (discard) S.draft = null;
   $('#scrim').classList.remove('on'); s.classList.remove('on'); s.style.transform = '';
+  if (sheetFrom && sheetFrom.isConnected && s.contains(document.activeElement)) sheetFrom.focus({ preventScroll:true });
 }
 let toastT;
 function toast(msg, ms, action){
@@ -1362,6 +1383,10 @@ document.addEventListener('click', ev => {
 document.addEventListener('input', ev => { if (ev.target.id === 'q') { S.q = ev.target.value; S.limit = 0; $('#txsec').innerHTML = txHtml(); } });
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') closeSheet();
+  if (ev.key === 'Tab' && $('#sheet').classList.contains('on')) {   // keep focus inside the open sheet
+    const f = [...$('#sheet').querySelectorAll('button:not([disabled]),a[href],input,select,[tabindex="0"]')].filter(x => x.offsetParent);
+    if (f.length && (ev.shiftKey ? document.activeElement === f[0] || document.activeElement === $('#sheet') : document.activeElement === f[f.length - 1])) { ev.preventDefault(); (ev.shiftKey ? f[f.length - 1] : f[0]).focus(); }
+  }
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[role=button][data-a]')) { ev.preventDefault(); ev.target.click(); }
 });
 // drag the sheet down by its top edge (or from anywhere when it's scrolled to the top) to close it
