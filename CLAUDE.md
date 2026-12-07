@@ -52,6 +52,14 @@ No `alert/confirm/prompt` — use the bottom sheet and two-tap confirmations. Es
 - `apps-script/Code.gs`: `setupNotifications()` (run once from the editor) installs a 5-minute trigger for `checkUncategorised`, which pushes new rows to ntfy.sh topic `NTFY_TOPIC` (keep the real topic out of the repo, like `APP_KEY`). Already-notified rows are remembered in Script Properties `uncatSeen` (date|amount|merchant).
 - Tapping a push opens `index.html#todo`, which filters Transactions to rows that need a category. The app also shows a red "needs a category" banner under the hero.
 
+## Push notifications from the app (Netlify)
+- `push/` is a separate Netlify project, **spending-push-6e7f** (https://spending-push-6e7f.netlify.app), deployed with the Netlify MCP `deploy-site` command from inside `push/`. It is not built by GitHub Pages.
+- `push/netlify/functions/push.mts` (`POST /api/push`, text/plain JSON `{k, action, sub, url}`): the app's menu switch "Notifications" saves this phone's Web Push subscription (Netlify Blobs store `subs`) and the app's Web app link (store `state`, key `webapp`); `subscribe` also sends a test push. `k` must equal the `APP_KEY` env var.
+- `push/netlify/functions/check.mts` runs every 5 minutes: reads `Log!A2:E3000` through the Web app (`apiGet`), applies the same "needs a category" rule, pushes new rows to every saved phone (drops ones that answer 404/410), remembers sent rows in `state/seen`. Its first run only remembers the backlog.
+- Netlify env vars: `APP_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (private key only there, never in the repo). The public key is also `VAPID_PUB` in index.html; change both together.
+- `sw.js` shows the push and, on tap, focuses the app (posts `{todo:true}`) or opens `./#todo`. iOS needs 16.4+ and the app opened from the home screen.
+- The older ntfy route (`checkUncategorised` trigger in Code.gs) still works; once app pushes are on, delete that trigger so alerts don't come twice.
+
 ## Location
 - Log H holds `lat,lon` (`parseLoc` reads it). Purchases added in the app save the phone's location (fetched when the add sheet opens; menu switch "Save location with purchases", `localStorage` `sp-loc`). A transaction's sheet shows it with an Apple Maps link, or offers "Use where I am".
 - Bank-SMS purchases: after the Shortcut logs the SMS, it calls the "spending" Web app with `{k, fn:'apiLocate', args:[lat, lon]}`. `apiLocate` in Code.gs fills H on the newest Log row that has none, if that row is from the last 30 minutes.

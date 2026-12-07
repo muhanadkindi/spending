@@ -1,0 +1,6 @@
+# Netlify project for the Spending app's push notifications. Only functions; the page is a placeholder.
+[build]
+  publish = "public"
+
+[functions]
+  node_bundler = "esbuild"

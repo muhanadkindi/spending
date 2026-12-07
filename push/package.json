@@ -1,0 +1,13 @@
+{
+  "name": "spending-push",
+  "private": true,
+  "type": "module",
+  "description": "Sends the Spending app's 'needs a category' notifications (Web Push) from Netlify.",
+  "dependencies": {
+    "@netlify/blobs": "11.1.12",
+    "web-push": "3.6.7"
+  },
+  "devDependencies": {
+    "@netlify/functions": "6.1.2"
+  }
+}

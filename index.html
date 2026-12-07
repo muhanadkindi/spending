@@ -421,6 +421,47 @@ function parseLoc(v){
   const lat = +m[1], lon = +m[2];
   return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon) ? { lat, lon } : null;
 }
+/* ---------- push notifications (sent by the Netlify service in push/) ---------- */
+const PUSH_API = 'https://spending-push-6e7f.netlify.app/api/push';
+const VAPID_PUB = 'BL155VTMNWGWMHK86ix8wqtedGQafg7iEFmQ2wUVN83ukJcbDEt6rrt3Apw_rBfgurDSVWrAh_vkeCecdTafaC8';
+const pushCan = () => WEB && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushOn = () => { try { return localStorage.getItem('sp-push') === 'on'; } catch (e) { return false; } };
+function b64key(s){ const p = (s + '===='.slice(s.length % 4 || 4)).replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(p), c => c.charCodeAt(0)); }
+async function pushCall(action, sub){
+  const r = await fetch(PUSH_API, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' },
+    body: JSON.stringify({ k: CFG && CFG.key, action, sub, url: CFG && CFG.url }) });
+  let j = null; try { j = await r.json(); } catch (e) {}
+  if (!j || !j.ok) throw new Error((j && j.error) || 'The push service didn’t answer');
+}
+// Must start from a tap: iOS only asks for permission inside one.
+async function pushEnable(){
+  if (!pushCan()) throw new Error(/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone
+    ? 'Open Spending from your home screen first, then turn this on there' : 'This browser can’t get notifications');
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Notifications are off for Spending. Turn them on in iPhone Settings → Notifications → Spending');
+  const reg = await navigator.serviceWorker.ready;
+  const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64key(VAPID_PUB) });
+  await pushCall('subscribe', sub.toJSON());
+  try { localStorage.setItem('sp-push', 'on'); localStorage.setItem('sp-push-sub', JSON.stringify(sub.toJSON())); } catch (e) {}
+}
+async function pushDisable(){
+  try { localStorage.setItem('sp-push', 'off'); } catch (e) {}
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  try { localStorage.removeItem('sp-push-sub'); } catch (e) {}
+  if (sub) { const j = sub.toJSON(); await sub.unsubscribe(); await pushCall('unsubscribe', j).catch(() => {}); }
+}
+// keep the service's copy fresh (the phone can renew its subscription quietly)
+async function pushRefresh(){
+  if (!pushOn() || !pushCan() || Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64key(VAPID_PUB) });
+    const key = JSON.stringify(sub.toJSON()); let last = null; try { last = localStorage.getItem('sp-push-sub'); } catch (e) {}
+    if (key !== last) { await pushCall('subscribe-quiet', sub.toJSON()); try { localStorage.setItem('sp-push-sub', key); } catch (e) {} }
+  } catch (e) {}
+}
 const locOn = () => { try { return localStorage.getItem('sp-loc') !== 'off'; } catch (e) { return true; } };
 const locStr = p => p.lat.toFixed(5) + ',' + p.lon.toFixed(5);
 const mapUrl = (l, name) => 'https://maps.apple.com/?ll=' + l.lat + ',' + l.lon + '&q=' + encodeURIComponent(name || 'Purchase');
@@ -887,6 +928,7 @@ function sheetMenu(){
     '<button class="opt press" data-a="addacct">Add a card / account</button>' +
     '<button class="opt press" data-a="addcat">Add a category</button>' +
     '<button class="sw press' + (locOn() ? ' on' : '') + '" data-a="loc-toggle"><div><div>Save location with purchases</div><div class="s">For ones you add in the app; SMS ones use the Shortcut</div></div><span class="tg"></span></button>' +
+    (WEB ? '<button class="sw press' + (pushOn() ? ' on' : '') + '" data-a="push-toggle"><div><div>Notifications</div><div class="s" id="pushs">A push when a purchase needs a category</div></div><span class="tg"></span></button>' : '') +
     (WEB ? '<button class="opt press" data-a="unlink" style="color:var(--bad)">Change Web app link</button>' : '') + '</div>');
 }
 function sheetBudget(name){
@@ -1028,6 +1070,19 @@ document.addEventListener('click', ev => {
   const el = ev.target.closest('[data-a]'); if (!el) { if (ev.target.id === 'scrim') closeSheet(); return; }
   const a = el.dataset.a;
   if (a === 'noop') return;
+  if (a === 'push-toggle') {
+    if (el.dataset.busy) return;
+    const s = $('#pushs'), turnOn = !pushOn();
+    el.dataset.busy = '1'; if (s) s.textContent = turnOn ? 'Turning on…' : 'Turning off…';
+    (turnOn ? pushEnable() : pushDisable()).then(() => {
+      el.classList.toggle('on', pushOn());
+      if (s) s.textContent = pushOn() ? 'On — a test notification is on its way' : 'Off on this phone';
+    }).catch(e => {
+      try { localStorage.setItem('sp-push', 'off'); } catch (x) {}
+      el.classList.remove('on'); if (s) s.textContent = String(e && e.message || e);
+    }).finally(() => { delete el.dataset.busy; });
+    return;
+  }
   if (a === 'loc-toggle') { try { localStorage.setItem('sp-loc', locOn() ? 'off' : 'on'); } catch (e) {} el.classList.toggle('on', locOn()); if (locOn()) locate(); return; }
   if (a === 'loc-del' || a === 'loc-here') {
     const t = S.tx.find(x => x.row === +el.dataset.r); if (!t) return;
@@ -1166,7 +1221,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S.
 window.addEventListener('online', () => { if (S.ready || CFG) load(); });
 window.addEventListener('offline', () => { if (S.ready) { S.offline = true; render(); } });
 setInterval(() => { if (!document.hidden && (S.offline || queue().length) && navigator.onLine) load(); }, 20000);
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').then(() => pushRefresh()).catch(() => {});
+  // a notification tapped while the app is already open
+  navigator.serviceWorker.addEventListener('message', ev => {
+    if (ev.data && ev.data.todo) { S.filter = UNC; if (S.ready) { render(); jumpTx(); load(); } }
+  });
+}
 
 bgLines();
 try { S.range = localStorage.getItem('sp-range') || 'month'; } catch (e) {}
