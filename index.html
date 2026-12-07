@@ -344,6 +344,7 @@ async function webApi(fn, args, cfg){
     r = await fetch(cfg.url, { method:'POST', redirect:'follow', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify({ k:cfg.key, fn, args }) });
   } catch (e) { const er = new Error('Can’t reach your script. Check your connection.'); er.offline = true; throw er; }
   let j; try { j = await r.json(); } catch (e) { throw new Error('The script didn’t answer with data — has the new version been deployed?'); }
+  if (j && j.ok === undefined && j.error) throw new Error('Wrong link: this is the SMS script’s. Use the “spending” Apps Script’s Web app link (Deploy → Manage deployments) with ?k=your key');
   if (!j || !j.ok) throw new Error((j && j.error) || 'Script error');
   return j.result;
 }
@@ -442,7 +443,7 @@ async function pushEnable(){
   const reg = await navigator.serviceWorker.ready;
   const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64key(VAPID_PUB) });
   await pushCall('subscribe', sub.toJSON());
-  try { localStorage.setItem('sp-push', 'on'); localStorage.setItem('sp-push-sub', JSON.stringify(sub.toJSON())); } catch (e) {}
+  try { localStorage.setItem('sp-push', 'on'); localStorage.setItem('sp-push-sub', JSON.stringify({ s: sub.toJSON(), u: CFG && CFG.url })); } catch (e) {}
 }
 async function pushDisable(){
   try { localStorage.setItem('sp-push', 'off'); } catch (e) {}
@@ -458,7 +459,7 @@ async function pushRefresh(){
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64key(VAPID_PUB) });
-    const key = JSON.stringify(sub.toJSON()); let last = null; try { last = localStorage.getItem('sp-push-sub'); } catch (e) {}
+    const key = JSON.stringify({ s: sub.toJSON(), u: CFG && CFG.url }); let last = null; try { last = localStorage.getItem('sp-push-sub'); } catch (e) {}
     if (key !== last) { await pushCall('subscribe-quiet', sub.toJSON()); try { localStorage.setItem('sp-push-sub', key); } catch (e) {} }
   } catch (e) {}
 }
@@ -733,7 +734,8 @@ function render(){
       html += '<div class="err"><b>Google Sheets isn’t connected</b>Open this page in the Claude app, signed in as you, with the Google Sheets connector turned on.<button class="btn press" data-a="retry">Try again</button></div>';
     } else {
       let raw = ''; try { raw = JSON.stringify(S.error, Object.getOwnPropertyNames(S.error)).slice(0, 600); } catch (e) {}
-      html += '<div class="err"><b>Couldn’t reach your Sheet</b>' + esc(msg) + '<pre>' + esc(raw) + '</pre><button class="btn press" data-a="retry">Try again</button></div>';
+      html += '<div class="err"><b>Couldn’t reach your Sheet</b>' + esc(msg) + '<pre>' + esc(raw) + '</pre><div class="btns"><button class="btn press" data-a="retry">Try again</button>' +
+        (WEB ? '<button class="btn press" data-a="relink">Change Web app link</button>' : '') + '</div></div>';
     }
     if (!S.ready) { app.innerHTML = html; return; }
   }
@@ -1136,10 +1138,11 @@ document.addEventListener('click', ev => {
     el.textContent = 'Connecting…';
     webApi('apiGet', [['Settings!B1']], cfg).then(() => {
       CFG = cfg; try { localStorage.setItem('sp-cfg', JSON.stringify(cfg)); } catch (e) {}
-      S.ready = false; render(); load();
+      S.ready = false; render(); load(); pushRefresh();
     }, e => renderSetup(String(e && e.message || e)));
     return;
   }
+  if (a === 'relink') { try { localStorage.removeItem('sp-cfg'); } catch (e) {} CFG = null; S.error = null; return render(); }
   if (a === 'unlink') {
     if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = 'Tap again to disconnect'; return; }
     try { localStorage.removeItem('sp-cfg'); } catch (e) {} CFG = null; closeSheet(); return render();
