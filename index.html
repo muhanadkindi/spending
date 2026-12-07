@@ -59,6 +59,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .search{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border-radius:var(--rb);background:var(--card);border:1px solid var(--line2);margin:-8px 0 20px}
 .search input{flex:1;min-width:0;background:none;border:0;outline:none;color:var(--ink);font-size:16px}
 .search input::placeholder{color:var(--dim)}
+.search input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
 
 /* balance */
 .bal .lbl{color:var(--mute);font-size:14px;font-weight:500}
@@ -126,8 +127,14 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .chart .ax{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim);padding:8px 2px 0}
 .chart .tip{position:absolute;top:0;transform:translateX(-50%);background:var(--raise);border:1px solid var(--line2);border-radius:8px;padding:4px 9px;font-size:12px;font-weight:600;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s}
 .chart .tip span{color:var(--mute);font-weight:500;margin-right:6px}
+.chart .tip .pl{margin:0 0 0 2px}
 .chart.hov .tip{opacity:1}
 .chart .seg{margin-top:14px}
+.leg{display:flex;gap:16px;margin-top:10px;font-size:12.5px;color:var(--mute)}
+.leg span{display:inline-flex;align-items:center;gap:7px}
+.leg i{width:16px;height:0;border-top:2px solid #B987FF}
+.leg i.ot{border-top:1.5px dashed rgba(255,255,255,.55)}
+.cempty{position:absolute;left:0;right:0;top:62px;text-align:center;color:var(--mute);font-size:14px}
 
 /* overview tiles */
 .ov{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -713,33 +720,45 @@ function series(range){
   }
   return pts;
 }
-function chartHtml(){
-  const pts = series(S.range);
+// Month view of an account with a monthly amount: spending so far against a straight "on track" line
+// from 0 to the amount, so one look says ahead or behind. Other ranges plot spending per day/week/month.
+function chartHtml(c){
+  const T = c.target, cum = S.range === 'month' && T > 0;
   const W = 360, H = 170, top = 26, bot = 6;
-  const max = Math.max(...pts.map(p => p.v), 0.001);
-  const n = pts.length;
-  const X = i => n === 1 ? W / 2 : i * W / (n - 1);
+  let pts = series(S.range), n = pts.length, slots = n, max, ideal = '';
+  if (cum) {
+    const p = paceOf(c); let run = 0;
+    pts = pts.map((x, k) => (run += x.v, { v:run, tip:x.tip, plan:T * (k + 1) / p.dim, ax:x.ax }));
+    slots = p.dim; max = Math.max(T, run) * 1.04;
+  } else max = Math.max(...pts.map(p => p.v), 0.001);
+  const X = i => slots === 1 ? W / 2 : i * W / (slots - 1);
   const Y = v => top + (H - top - bot) * (1 - v / max);
   const line = pts.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ');
   const area = line + ' L' + X(n - 1).toFixed(1) + ' ' + (H - bot) + ' L' + X(0).toFixed(1) + ' ' + (H - bot) + ' Z';
-  const total = pts.reduce((a, p) => a + p.v, 0);
-  const step = Math.max(1, Math.ceil(n / 6));
-  const ax = pts.map((p, i) => (i % step === 0 || i === n - 1) && !(i !== n - 1 && n - 1 - i < step / 2) ? '<span>' + esc(p.ax) + '</span>' : '').filter(Boolean).join('');
-  S.chartPts = pts.map((p, i) => ({ x:X(i) / W, y:Y(p.v), v:p.v, tip:p.tip }));
+  const total = cum ? (pts.length ? pts[pts.length - 1].v : 0) : pts.reduce((a, p) => a + p.v, 0);
+  if (cum) ideal = '<path d="M' + X(0) + ' ' + Y(T / slots).toFixed(1) + ' L' + X(slots - 1) + ' ' + Y(T).toFixed(1) + '" stroke="rgba(255,255,255,.45)" stroke-width="1.5" stroke-dasharray="5 5" fill="none" vector-effect="non-scaling-stroke"/>';
+  let ax;
+  if (cum) ax = [1, 8, 15, 22, slots].map(d => '<span>' + d + '</span>').join('');
+  else { const step = Math.max(1, Math.ceil(n / 6));
+    ax = pts.map((p, i) => (i % step === 0 || i === n - 1) && !(i !== n - 1 && n - 1 - i < step / 2) ? '<span>' + esc(p.ax) + '</span>' : '').filter(Boolean).join(''); }
+  S.chartPts = pts.map((p, i) => ({ x:X(i) / W, y:Y(p.v), v:p.v, tip:p.tip, plan:p.plan }));
   const R = [['week', 'Week'], ['month', 'Month'], ['3m', '3 months'], ['year', 'Year']];
-  return '<div class="sec"><div class="sh"><h2>Spending</h2><span class="r num">' + esc(fmt(total)) + ' OMR</span></div>' +
-    '<div class="chart" id="chart"><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc(chartSummary(pts, total)) + '">' +
+  const empty = !total ? '<div class="cempty">Nothing spent' + (S.scope ? ' from ' + esc(S.scope) : '') + (S.range === 'month' ? ' in ' + esc(monthLabel(S.month).split(' ')[0]) : ' in this period') + '</div>' : '';
+  return '<div class="sec"><div class="sh"><h2>Spending</h2><span class="r num">' + esc(fmt(total)) + (cum ? ' of ' + esc(fmt(T)) : ' OMR') + '</span></div>' +
+    '<div class="chart" id="chart"><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc(chartSummary(pts, total, cum && T)) + '">' +
     '<defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B987FF" stop-opacity=".42"/><stop offset="1" stop-color="#B987FF" stop-opacity="0"/></linearGradient></defs>' +
     '<line x1="0" x2="' + W + '" y1="' + (H - bot) + '" y2="' + (H - bot) + '" stroke="rgba(255,255,255,.14)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>' +
-    '<path d="' + area + '" fill="url(#ga)"/>' +
+    (total ? '<path d="' + area + '" fill="url(#ga)"/>' : '') + ideal +
     '<path d="' + line + '" fill="none" stroke="#B987FF" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>' +
     '<line id="cx" x1="0" x2="0" y1="0" y2="' + (H - bot) + '" stroke="rgba(255,255,255,.35)" stroke-width="1" vector-effect="non-scaling-stroke" visibility="hidden"/>' +
-    '</svg><div class="dotm" id="cd" hidden></div><div class="tip num" id="ct"></div>' +
+    '</svg>' + empty + '<div class="dotm" id="cd" hidden></div><div class="tip num" id="ct"></div>' +
     '<div class="ax">' + ax + '</div>' +
+    (cum ? '<div class="leg"><span><i class="sp"></i>Spent so far</span><span><i class="ot"></i>On track</span></div>' : '') +
     '<div class="seg full" role="group" aria-label="Chart range">' + R.map(r => '<button class="' + (S.range === r[0] ? 'on' : '') + '" data-a="range" data-v="' + r[0] + '" aria-pressed="' + (S.range === r[0]) + '">' + r[1] + '</button>').join('') + '</div></div></div>';
 }
 // what the chart shows, for VoiceOver (the values are otherwise only readable by touch)
-function chartSummary(pts, total){
+function chartSummary(pts, total, T){
+  if (T) return 'Spending chart: ' + fmt(total) + ' of ' + fmt(T) + ' OMR spent so far this month, against an on-track line';
   const top = pts.reduce((a, p) => p.v > a.v ? p : a, pts[0] || { v:0 });
   return 'Spending chart: ' + fmt(total) + ' OMR in total' + (top && top.v > 0 ? ', highest ' + fmt(top.v) + ' on ' + top.tip : '');
 }
@@ -752,7 +771,7 @@ function chartHover(ev){
   const px = p.x * r.width, py = p.y / 170 * r.height;
   const cx = $('#cx'); cx.setAttribute('x1', p.x * 360); cx.setAttribute('x2', p.x * 360); cx.setAttribute('visibility', 'visible');
   const d = $('#cd'); d.hidden = false; d.style.cssText = 'position:absolute;width:11px;height:11px;border-radius:50%;background:#fff;border:2px solid #B987FF;transform:translate(-50%,-50%);pointer-events:none;left:' + px + 'px;top:' + (py + 6) + 'px';
-  const t = $('#ct'); t.innerHTML = '<span>' + esc(p.tip) + '</span>' + esc(fmt(p.v));
+  const t = $('#ct'); t.innerHTML = '<span>' + esc(p.tip) + '</span>' + esc(fmt(p.v)) + (p.plan !== undefined ? '<span class="pl"> · plan ' + esc(fmt(p.plan)) + '</span>' : '');
   const half = t.offsetWidth / 2; t.style.left = Math.max(half, Math.min(r.width - half, px)) + 'px';
   c.classList.add('hov');
 }
@@ -836,7 +855,7 @@ function render(){
       '<button class="alt" data-a="sug-no" data-i="' + s.i.row + '">This transfer isn’t a payback</button></div>';
   }
 
-  html += chartHtml();
+  html += chartHtml(c);
   html += overviewHtml(c, T, left);
 
   // categories
