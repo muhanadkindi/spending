@@ -21,6 +21,7 @@
   --bg:#0E0D11; --card:#18171D; --card2:#201E26; --raise:#26242D; --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.12);
   --ink:#F4F2F7; --mute:#8E8B98; --dim:#827F8C;   /* dim ≥4.5:1 on cards and background */
   --acc:#B987FF; --acc2:#8B5CF6; --good:#5BD68A; --bad:#F2727A;
+  --warn:#E8B25C; --warn-bg:rgba(201,138,38,.13); --warn-line:rgba(201,138,38,.4);   /* amber = a chore waiting (category, sync); red is only for money */
   --r:16px; --rb:12px; --rs:9px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -51,11 +52,11 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .hdr{display:flex;align-items:center;gap:10px;margin:2px 0 22px}
 .hdr .ttl{flex:1;font-size:17px;font-weight:600;letter-spacing:-.01em}
 .rb{width:46px;height:46px;border-radius:var(--rb);background:rgba(255,255,255,.06);border:1px solid var(--line);display:grid;place-items:center;position:relative;flex:none;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-.rb .dot{position:absolute;top:7px;right:7px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--acc);color:#1A0F2E;font-size:10.5px;font-weight:700;display:grid;place-items:center;border:2px solid var(--bg)}
-.offl{display:flex;align-items:center;gap:8px;margin:-8px 0 18px;padding:9px 12px;border-radius:var(--rb);background:rgba(201,138,38,.12);border:1px solid rgba(201,138,38,.35);color:#E8B25C;font-size:13px;font-weight:500}
+.rb .dot{position:absolute;top:7px;right:7px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--warn);color:#1A0F2E;font-size:10.5px;font-weight:700;display:grid;place-items:center;border:2px solid var(--bg)}
+.offl{display:flex;align-items:center;gap:8px;margin:-8px 0 18px;padding:9px 12px;border-radius:var(--rb);background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn);font-size:13px;font-weight:500}
 .offl i{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
 .offl button{margin-left:auto;font-weight:600;text-decoration:underline}
-.tag.wait{background:rgba(201,138,38,.2);color:#E8B25C}
+.tag.wait{background:rgba(201,138,38,.2);color:var(--warn)}
 .search{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border-radius:var(--rb);background:var(--card);border:1px solid var(--line2);margin:-8px 0 20px}
 .search input{flex:1;min-width:0;background:none;border:0;outline:none;color:var(--ink);font-size:16px}
 .search input::placeholder{color:var(--dim)}
@@ -113,7 +114,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .seg.full{display:grid;grid-template-columns:repeat(4,1fr);width:100%}
 
 /* suggestion */
-.needs{display:flex;align-items:center;gap:10px;width:100%;margin-top:16px;padding:0 14px;min-height:48px;border-radius:var(--rb);background:rgba(242,114,122,.12);border:1px solid rgba(242,114,122,.4);color:#F7A3A8;font-weight:600;font-size:14.5px;text-align:left}
+.needs{display:flex;align-items:center;gap:10px;width:100%;margin-top:16px;padding:0 14px;min-height:48px;border-radius:var(--rb);background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn);font-weight:600;font-size:14.5px;text-align:left}
 .needs span{flex:1}
 .sug{margin-top:22px;border-radius:var(--r);padding:16px;background:linear-gradient(135deg,rgba(91,214,138,.14),rgba(255,255,255,.03));border:1px solid rgba(91,214,138,.3)}
 .sug .q{font-size:15px;font-weight:500;line-height:1.45}
@@ -167,7 +168,9 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .cc .bg{position:absolute;right:16px;bottom:34px;opacity:.22}
 .cc .bg svg{width:56px;height:56px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .cc .ed{position:absolute;right:4px;top:4px;width:30px;height:30px;display:none}
-.cc.over .p{opacity:1;font-weight:700}
+/* over budget: a white flag with dark red text reads on every category colour, not just bolder text */
+.cc.over .p{display:inline-flex;align-items:center;gap:4px;margin-top:6px;padding:2px 7px 2px 5px;border-radius:6px;background:#fff;color:#A3162A;font-weight:700}
+.cc.over .p .i{width:13px;height:13px;stroke-width:2.4}
 .cc.add{background:transparent;border:1.5px dashed var(--line2);box-shadow:none;color:var(--mute);display:grid;place-items:center;font-weight:600;width:96px}
 
 /* transactions */
@@ -197,8 +200,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .tx.done .a .v{text-decoration:line-through;text-decoration-thickness:1.5px}
 .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;padding:2px 6px;border-radius:5px;margin-left:6px;vertical-align:1px}
 .tag.ok{background:rgba(91,214,138,.16);color:var(--good)}
-.tag.need{background:rgba(242,114,122,.16);color:#F7A3A8}
-.tag.owe{background:rgba(201,138,38,.2);color:#E8B25C}
+.tag.need{background:rgba(201,138,38,.2);color:var(--warn)}
+.tag.owe{background:rgba(185,135,255,.16);color:var(--acc)}
 .txq{margin-bottom:12px}
 .txq .tx{margin-bottom:6px}
 .qc{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
@@ -829,7 +832,7 @@ function render(){
     '<button data-a="next"' + (mi >= months.length - 1 ? ' disabled' : '') + ' aria-label="Next month">' + ui('right') + '</button></div></div>' +
     (T > 0 ? '<div class="prog' + (over ? ' over' : '') + '"><i style="width:' + pct + '%"></i></div>' : '') + heroStat(c, T, left) + '</div>';
 
-  if (todo && S.filter !== UNC) html += '<button class="needs press" data-a="todo">' + ui('alert') + '<span>' + (todo === 1 ? '1 purchase needs' : todo + ' purchases need') + ' a category</span>' + ui('right') + '</button>';
+  if (todo && S.filter !== UNC) html += '<button class="needs press" data-a="todo">' + ui('tag') + '<span>' + (todo === 1 ? '1 purchase needs' : todo + ' purchases need') + ' a category</span>' + ui('right') + '</button>';
 
   // account cards
   html += '<div class="cards" id="cards">' + c.accts.map(a => {
@@ -865,7 +868,7 @@ function render(){
   shown.forEach(k => {
     const has = k.budget > 0, p = has ? k.spent / k.budget * 100 : (c.spent > 0 ? k.spent / c.spent * 100 : 0), isOver = has && k.spent > k.budget;
     html += '<div class="cc press' + (isOver ? ' over' : '') + (S.filter && S.filter !== k.name ? ' dim' : '') + '" role="button" tabindex="0" data-a="filter" data-n="' + esc(k.name) + '" style="--c:' + catColor(k.name) + '">' +
-      '<div class="n">' + esc(k.name) + '</div><div class="p num">' + (has ? (isOver ? 'over by ' + esc(fmt(k.spent - k.budget)) : 'spent ' + Math.round(p) + '%') : Math.round(p) + '% of spending') + '</div>' +
+      '<div class="n">' + esc(k.name) + '</div><div class="p num">' + (has ? (isOver ? ui('alert') + 'over by ' + esc(fmt(k.spent - k.budget)) : 'spent ' + Math.round(p) + '%') : Math.round(p) + '% of spending') + '</div>' +
       '<span class="bg">' + svg(catIcon(k.name)) + '</span>' +
       '<div class="bar"><i style="height:' + Math.min(100, p) + '%"></i></div>' +
       '<div class="a num">' + esc(fmt(k.spent)) + (has ? '<small>of ' + esc(fmt(k.budget)) + '</small>' : '<small>no budget</small>') + '</div></div>';
