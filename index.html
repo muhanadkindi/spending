@@ -243,9 +243,23 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translate(-50%,20px);background:var(--raise);border:1px solid var(--line2);
   padding:11px 16px;border-radius:12px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:all .2s;max-width:86vw;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.4)}
 #toast.on{opacity:1;transform:translate(-50%,0)}
+#toast.act{display:flex;align-items:center;gap:14px;text-align:left;padding:6px 6px 6px 16px}
+#toast.act.on{pointer-events:auto}
+#toast button{flex:none;height:40px;padding:0 14px;border-radius:9px;background:rgba(185,135,255,.16);color:var(--acc);font-weight:700}
+.serr{margin:14px 0 -6px;padding:10px 12px;border-radius:var(--rb);background:rgba(242,114,122,.1);border:1px solid rgba(242,114,122,.35);color:#F7A3A8;font-size:14px}
+.btn.busy,.btn:disabled{opacity:.6;pointer-events:none}
+.btn.sure{background:var(--bad);border-color:var(--bad);color:#2A0B0E}
+.opt.pick.on{border-color:var(--good);background:rgba(91,214,138,.1)}
+.opt.pick .ck{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line2);flex:none;display:grid;place-items:center}
+.opt.pick.on .ck{background:var(--good);border-color:var(--good)}
+.opt.pick.on .ck::after{content:'';width:8px;height:4px;border:2px solid #0B2415;border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
+.draft{display:flex;justify-content:space-between;align-items:center;margin:-6px 0 14px;font-size:13px;color:var(--mute)}
+.draft button{color:var(--acc);font-weight:600;padding:8px 0 8px 12px}
+.sug .alt{display:block;margin:10px auto 0;padding:8px 10px;font-size:13.5px;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
 
 .err{border-radius:var(--r);background:rgba(242,114,122,.1);border:1px solid rgba(242,114,122,.35);padding:16px;margin:10px 0 24px;font-size:14px}
 .err b{display:block;margin-bottom:4px;font-size:16px;color:var(--bad)}
+.err summary{margin-top:10px;color:var(--mute);font-size:13px;cursor:pointer}
 .err pre{white-space:pre-wrap;word-break:break-word;font-size:11.5px;margin:8px 0 0;max-height:120px;overflow:auto;color:var(--mute)}
 .err .btn{margin-top:12px;height:42px;flex:none;padding:0 18px}
 [hidden]{display:none!important}
@@ -571,10 +585,14 @@ function incFor(t){
   return S.inc.filter(i => freeInc(i) && i.dt.ts + DAY >= t.dt.ts && i.dt.ts - t.dt.ts <= 60 * DAY)
     .sort((a, b) => (Math.abs(a.amount - t.amount) - Math.abs(b.amount - t.amount)) || (a.dt.ts - b.dt.ts));
 }
+// "Not this one" only skips a candidate on this phone (kept by transfer, since Sheet rows can move).
+const incKey = i => i.dt.local + '|' + i.amount + '|' + i.from;
+const sugSkip = i => S.sugSkip[incKey(i)] || 0;
+function setSugSkip(i, n){ const k = incKey(i); if (n) S.sugSkip[k] = n; else delete S.sugSkip[k]; try { localStorage.setItem('sp-sugskip', JSON.stringify(S.sugSkip)); } catch (e) {} }
 function suggestions(){
   const newest = S.inc.reduce((m, i) => Math.max(m, i.dt.ts), 0);
   return S.inc.filter(i => freeInc(i) && newest - i.dt.ts <= 45 * DAY)
-    .map(i => ({ i, c:expFor(i, true) })).filter(x => x.c.length).sort((a, b) => b.i.dt.ts - a.i.dt.ts);
+    .map(i => ({ i, c:expFor(i, true) })).filter(x => x.c.length > sugSkip(x.i)).sort((a, b) => b.i.dt.ts - a.i.dt.ts);
 }
 
 /* ---------- derived ---------- */
@@ -735,7 +753,7 @@ function render(){
       html += '<div class="err"><b>Google Sheets isn’t connected</b>Open this page in the Claude app, signed in as you, with the Google Sheets connector turned on.<button class="btn press" data-a="retry">Try again</button></div>';
     } else {
       let raw = ''; try { raw = JSON.stringify(S.error, Object.getOwnPropertyNames(S.error)).slice(0, 600); } catch (e) {}
-      html += '<div class="err"><b>Couldn’t reach your Sheet</b>' + esc(msg) + '<pre>' + esc(raw) + '</pre><div class="btns"><button class="btn press" data-a="retry">Try again</button>' +
+      html += '<div class="err" role="alert"><b>Couldn’t reach your Sheet</b>' + esc(msg) + (raw ? '<details><summary>Details</summary><pre>' + esc(raw) + '</pre></details>' : '') + '<div class="btns"><button class="btn press" data-a="retry">Try again</button>' +
         (WEB ? '<button class="btn press" data-a="relink">Change Web app link</button>' : '') + '</div></div>';
     }
     if (!S.ready) { app.innerHTML = html; return; }
@@ -784,12 +802,13 @@ function render(){
   // pay-back suggestion
   const sug = suggestions();
   if (sug.length) {
-    const s = sug[0], k = (S.sugSkip[s.i.row] || 0) % s.c.length, t = s.c[k];
+    const s = sug[0], k = sugSkip(s.i), t = s.c[k];
     html += '<div class="sug"><div class="q">You got <b class="num">+' + esc(fmt(s.i.amount)) + '</b>' + (s.i.from ? ' from <b>' + esc(s.i.from) + '</b>' : '') + ' on ' + esc(dLabel(s.i.dt)) + (S.scope && incAcctOf(s.i) !== S.scope ? ' (to ' + esc(incAcctOf(s.i)) + ')' : '') +
-      '. Is it paying back <b>' + esc(t.merchant || 'Unnamed') + '</b> <span class="num">(' + esc(fmt(t.amount)) + ', ' + esc(dLabel(t.dt)) + ')</span>?</div>' +
-      '<div class="btns"><button class="btn good sm press" data-a="settle" data-r="' + t.row + '" data-i="' + s.i.row + '">Yes, settle</button>' +
-      (s.c.length > 1 ? '<button class="btn sm press" data-a="sug-next" data-i="' + s.i.row + '">Another (' + (k + 1) + '/' + s.c.length + ')</button>' : '') +
-      '<button class="btn sm press" data-a="sug-no" data-i="' + s.i.row + '">No</button></div></div>';
+      '. Is it paying back <b>' + esc(t.merchant || 'Unnamed') + '</b> <span class="num">(' + esc(fmt(t.amount)) + ', ' + esc(dLabel(t.dt)) + ')</span>?' +
+      (s.c.length > 1 ? ' <span class="mute num">' + (k + 1) + ' of ' + s.c.length + '</span>' : '') + '</div>' +
+      '<div class="btns"><button class="btn good sm press" data-a="settle" data-r="' + t.row + '" data-i="' + s.i.row + '">Yes, paid back</button>' +
+      '<button class="btn sm press" data-a="sug-skip" data-i="' + s.i.row + '">' + (k + 1 < s.c.length ? 'No, show another' : 'Not this one') + '</button></div>' +
+      '<button class="alt" data-a="sug-no" data-i="' + s.i.row + '">This transfer isn’t a payback</button></div>';
   }
 
   html += chartHtml();
@@ -909,20 +928,79 @@ function incRow(i){
 }
 
 /* ---------- sheet (bottom drawer) ---------- */
-function openSheet(html){ $('#sheet').innerHTML = html; $('#scrim').classList.add('on'); $('#sheet').classList.add('on'); }
-function closeSheet(){ $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); }
+function openSheet(html, kind){ const s = $('#sheet'); s.innerHTML = html; s.dataset.kind = kind || ''; s.style.transform = ''; $('#scrim').classList.add('on'); s.classList.add('on'); }
+// keep a half-typed new purchase if the sheet is dismissed without Cancel or Save
+function closeSheet(discard){
+  const s = $('#sheet');
+  if (s.classList.contains('on') && s.dataset.kind === 'add' && !discard) {
+    const d = { a:$('#a').value.trim(), m:$('#m').value.trim(), c:$('#c').value, d:$('#d').value, o:!!$('#owe.on'),
+      acct:($('#sheet .sel .on') || { dataset:{} }).dataset.n, at:Date.now() };
+    S.draft = d.a || d.m ? d : null;
+  }
+  if (discard) S.draft = null;
+  $('#scrim').classList.remove('on'); s.classList.remove('on'); s.style.transform = '';
+}
 let toastT;
-function toast(msg, ms){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms || 2200); }
+function toast(msg, ms, action){
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('act', !!action);
+  if (action) { const b = document.createElement('button'); b.textContent = action.label; b.onclick = () => { t.classList.remove('on'); action.fn(); }; t.appendChild(b); }
+  t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms || 2200);
+}
 const catOptions = sel => {
   const names = S.budgets.map(b => b.name);
   if (sel && names.indexOf(sel) < 0) names.push(sel);
-  return names.map(n => '<option' + (n === sel ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+  return (sel ? '' : '<option value="" disabled selected>Choose a category</option>') +
+    names.map(n => '<option' + (n === sel ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
 };
-async function guard(label, fn){
-  if (!navigator.onLine) { toast('You’re offline — try again when you’re connected', 3000); return; }
-  toast(label + '…', 8000);
-  try { await fn(); closeSheet(); await load(); toast('Saved'); }
-  catch (e) { toast('Couldn’t save: ' + String(e && e.message || e).slice(0, 80), 4000); await load(); }
+// A problem with a form shows next to its buttons, where the eye already is.
+function sheetErr(msg){
+  const s = $('#sheet'); if (!s.classList.contains('on')) return toast(msg, 6000);
+  let e = s.querySelector('.serr');
+  if (!e) { e = document.createElement('div'); e.className = 'serr'; e.setAttribute('role', 'alert'); const b = s.querySelector('.btns'); if (b) b.before(e); else s.appendChild(e); }
+  e.textContent = msg;
+}
+// A second tap within 3 s confirms; after that the button goes back to normal.
+function armed(el, label){
+  if (el.dataset.sure) return true;
+  el.dataset.sure = '1'; const was = el.textContent; el.textContent = label; el.classList.add('sure');
+  setTimeout(() => { if (el.isConnected) { delete el.dataset.sure; el.textContent = was; el.classList.remove('sure'); } }, 3000);
+  return false;
+}
+let BUSY = false;
+// Every write goes through here: one at a time, the tapped button says what's happening,
+// errors stay in the open sheet, and a finished change can offer Undo.
+async function guard(label, fn, o){
+  o = o || {};
+  if (BUSY) return toast('Still saving…');
+  if (!navigator.onLine) return sheetErr('You’re offline. Try again when you’re connected.');
+  BUSY = true;
+  const el = o.el, was = el && el.innerHTML;
+  if (el) { el.disabled = true; el.classList.add('busy'); el.textContent = label + '…'; } else toast(label + '…', 8000);
+  try {
+    await fn(); BUSY = false; closeSheet(true); await load();
+    const msg = typeof o.done === 'function' ? o.done() : o.done;
+    toast(msg || 'Saved', o.undo ? 6500 : 2200, o.undo ? { label:'Undo', fn:() => guard('Undoing', o.undo, { done:'Undone' }) } : null);
+  } catch (e) {
+    BUSY = false;
+    if (el && el.isConnected) { el.disabled = false; el.classList.remove('busy'); el.innerHTML = was; }
+    const m = String(e && e.message || e);
+    if ($('#sheet').classList.contains('on')) sheetErr('Couldn’t save. ' + m); else toast('Couldn’t save. ' + m, 6000);
+    await load();
+  }
+}
+// Undo helpers find rows again after the reload, and refuse if the Sheet changed meanwhile.
+const findTx = (row, merchant) => { const t = S.tx.find(x => x.row === row && x.merchant === merchant); if (!t) throw new Error('That purchase changed in the Sheet'); return t; };
+const findInc = (row, from) => { const i = S.inc.find(x => x.row === row && x.from === from); if (!i) throw new Error('That transfer changed in the Sheet'); return i; };
+const paidMsg = (t, i) => (t.merchant || 'Purchase') + ' paid back · ' + fmt(Math.min(t.amount, i.amount)) + ' back in ' + acctOf(t);
+function settleOpts(t, i, el){
+  const r = t.row, m = t.merchant;
+  return { el, done:() => paidMsg(t, i), undo:async () => unsettle(findTx(r, m)) };
+}
+// "1.250", "1,250" (comma keyboards) → 1.25; anything else is not an amount
+function parseAmt(v){
+  const s = String(v || '').replace(/\s/g, '');
+  if (!/^\d*([.,]\d+)?$/.test(s) || !s) return NaN;
+  return parseFloat(s.replace(',', '.'));
 }
 function sheetMenu(){
   openSheet('<h3>Spending</h3><div class="menu">' +
@@ -968,8 +1046,6 @@ function acctPicker(sel){
   if (sel && names.indexOf(sel) < 0) names.push(sel);
   return '<div class="sel">' + names.map(n => '<button class="' + (n === sel ? 'on' : '') + '" data-a="pickacct" data-n="' + esc(n) + '" style="--c:' + acctColor(n) + '"><i></i>' + esc(n) + '</button>').join('') + '</div>';
 }
-const optInc = (i, best, t) => '<button class="opt press' + (best ? ' best' : '') + '" data-a="settle" data-r="' + t.row + '" data-i="' + i.row + '">' + ic('transfer', '#22B07D') +
-  '<div class="l"><div>' + esc(i.from || 'Transfer in') + '</div><div class="s">' + esc(dLabel(i.dt, { weekday:'short' })) + ' · ' + esc(i.dt.time) + '</div></div><div class="a num" style="color:var(--good)">+' + esc(fmt(i.amount)) + '</div></button>';
 const optExp = (t, best, i) => '<button class="opt press' + (best ? ' best' : '') + '" data-a="settle" data-r="' + t.row + '" data-i="' + i.row + '">' + ic(catIcon(t.cat || 'Other'), catColor(t.cat || 'Uncategorised')) +
   '<div class="l"><div>' + esc(t.merchant || 'Unnamed') + '</div><div class="s">' + esc(t.cat || 'Uncategorised') + ' · ' + esc(dLabel(t.dt, { weekday:'short' })) + '</div></div><div class="a num">-' + esc(fmt(t.amount)) + '</div></button>';
 function locBlock(t){
@@ -981,26 +1057,31 @@ function locBlock(t){
 }
 function sheetTx(row){
   const t = row ? S.tx.find(x => x.row === row) : null;
-  const dt = t ? t.dt.local : nowLocal();
+  const d = !t && S.draft && Date.now() - S.draft.at < 30 * 60000 ? S.draft : null;   // a purchase you were typing, dismissed by accident
+  const owedOn = t ? t.link === 'owed' : !!(d && d.o);
+  const owe = '<button class="sw press' + (owedOn ? ' on' : '') + '" id="owe" data-a="owe-toggle"><div><div>Someone will pay me back</div><div class="s">Shows in “Owed to you” and gets matched first</div></div><span class="tg"></span></button>';
   let back = '';
   if (t && t.pair) {
     back = '<div class="lab">Paid back</div><div class="opt best">' + ic('transfer', '#22B07D') + '<div class="l"><div>' + esc(t.pair.from || 'Transfer in') + '</div><div class="s">' + esc(dLabel(t.pair.dt)) + ' · counts ' + esc(fmt(t.net)) + ' as spent</div></div><div class="a num" style="color:var(--good)">+' + esc(fmt(t.pair.amount)) + '</div></div>' +
       '<button class="btn sm press" style="width:100%" data-a="unsettle" data-r="' + t.row + '">Unsettle</button>';
   } else if (t) {
     const cands = incFor(t).slice(0, 4);
-    back = '<button class="sw press' + (t.link === 'owed' ? ' on' : '') + '" data-a="owe" data-r="' + t.row + '"><div><div>Someone will pay me back</div><div class="s">Shows in “Owed to you” and gets matched first</div></div><span class="tg"></span></button>' +
-      (cands.length ? '<div class="lab">Already paid back? Tap the transfer</div>' + cands.map((i, k) => optInc(i, k === 0 && near(i.amount, t.amount), t)).join('') : '');
-  }
+    back = owe + (cands.length ? '<div class="lab">Already paid back? Pick the transfer, then Save</div>' + cands.map(i => optPay(i)).join('') : '');
+  } else back = owe;
   openSheet('<h3>' + (t ? 'Edit transaction' : 'Add transaction') + '</h3>' +
-    '<div class="field"><label>Amount (OMR)</label><input id="a" inputmode="decimal" value="' + (t ? t.amount : '') + '" placeholder="0.000"></div>' +
-    '<div class="field"><label>Merchant</label><input id="m" value="' + esc(t ? t.merchant : '') + '" placeholder="' + (t ? '' : 'Cash') + '"></div>' +
-    '<div class="field"><label>Category</label><select id="c">' + catOptions(t ? (t.cat || 'Other') : 'Other') + '</select></div>' +
-    '<div class="field"><label>Paid from</label>' + acctPicker(t ? acctOf(t) : (S.scope || defAcct())) + '</div>' +
-    '<div class="field"><label>Date</label><input id="d" type="datetime-local" value="' + dt + '"></div>' + locBlock(t) +
+    (d ? '<div class="draft"><span>Restored what you were typing</span><button data-a="draft-clear">Clear</button></div>' : '') +
+    '<div class="field"><label for="a">Amount (OMR)</label><input id="a" inputmode="decimal" value="' + (t ? t.amount.toFixed(3) : d ? esc(d.a) : '') + '" placeholder="0.000"></div>' +
+    '<div class="field"><label for="m">Merchant</label><input id="m" value="' + esc(t ? t.merchant : d ? d.m : '') + '" placeholder="' + (t ? '' : 'Cash') + '"></div>' +
+    '<div class="field"><label for="c">Category</label><select id="c">' + catOptions(t ? (t.cat || 'Other') : d ? d.c : '') + '</select></div>' +
+    '<div class="field"><label>Paid from</label>' + acctPicker(t ? acctOf(t) : (d && d.acct) || S.scope || defAcct()) + '</div>' +
+    '<div class="field"><label for="d">Date</label><input id="d" type="datetime-local" value="' + (t ? t.dt.local : d && d.d ? esc(d.d) : nowLocal()) + '"></div>' + locBlock(t) +
     (t && t.src !== 'app' ? '<div class="hint">Changing the category teaches future matches for this merchant.</div>' : '') + back +
     '<div class="btns">' + (t ? '<button class="btn danger press" data-a="del-tx" data-r="' + t.row + '">Delete</button>' : '') +
-    '<button class="btn press" data-a="close">Cancel</button><button class="btn primary press" data-a="save-tx" data-r="' + (t ? t.row : '') + '">Save</button></div>');
+    '<button class="btn press" data-a="close">Cancel</button><button class="btn primary press" data-a="save-tx" data-r="' + (t ? t.row : '') + '">Save</button></div>', t ? 'edit' : 'add');
 }
+// a transfer you can pick in the purchase sheet; it is only written when you Save
+const optPay = i => '<button class="opt pick press" data-a="pickpay" data-i="' + i.row + '">' + ic('transfer', '#22B07D') +
+  '<div class="l"><div>' + esc(i.from || 'Transfer in') + '</div><div class="s">' + esc(dLabel(i.dt, { weekday:'short' })) + ' · ' + esc(i.dt.time) + '</div></div><div class="a num" style="color:var(--good)">+' + esc(fmt(i.amount)) + '</div><span class="ck"></span></button>';
 function sheetInc(row){
   const i = S.inc.find(x => x.row === row); if (!i) return;
   let h = '<h3 class="num">+' + esc(fmt(i.amount)) + ' OMR</h3><div class="hint" style="margin:-8px 0 16px">' + esc(i.from || 'Transfer in') + ' · ' + esc(dLabel(i.dt, { weekday:'short', year:'numeric' })) + ' · ' + esc(i.dt.time) + ' · ' + esc(incAcctOf(i)) + '</div>';
@@ -1071,6 +1152,7 @@ async function learn(merchant, cat){
 const jumpTx = () => { const h = $('#txsec'); if (h) h.scrollIntoView({ behavior:'smooth' }); };
 document.addEventListener('click', ev => {
   const el = ev.target.closest('[data-a]'); if (!el) { if (ev.target.id === 'scrim') closeSheet(); return; }
+  if (el.disabled) return;
   const a = el.dataset.a;
   if (a === 'noop') return;
   if (a === 'push-toggle') {
@@ -1090,11 +1172,13 @@ document.addEventListener('click', ev => {
   if (a === 'loc-del' || a === 'loc-here') {
     const t = S.tx.find(x => x.row === +el.dataset.r); if (!t) return;
     if (a === 'loc-del') {
-      if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = 'Tap again'; return; }
-      return guard('Removing', async () => { await verifyRow(t); await putV('Log!H' + t.row, [['']]); });
+      if (!armed(el, 'Remove location?')) return;
+      const r = t.row, m = t.merchant, was = locStr(t.loc);
+      return guard('Removing', async () => { await verifyRow(t); await putV('Log!H' + t.row, [['']]); },
+        { el, done:'Location removed', undo:async () => { const x = findTx(r, m); await verifyRow(x); await putV('Log!H' + r, [[was]]); } });
     }
     el.textContent = 'Finding you…';
-    return locate().then(p => p ? guard('Saving', async () => { await verifyRow(t); await putV('Log!H' + t.row, [[locStr(p)]]); })
+    return locate().then(p => p ? guard('Saving', async () => { await verifyRow(t); await putV('Log!H' + t.row, [[locStr(p)]]); }, { el, done:'Location saved' })
       : (el.textContent = 'Use where I am', toast('Couldn’t get your location — allow it in Settings', 3200)));
   }
   if (a === 'pick') { el.parentNode.querySelectorAll('.pk').forEach(x => x.classList.remove('on')); el.classList.add('on'); return; }
@@ -1118,14 +1202,15 @@ document.addEventListener('click', ev => {
     const rec = { name:n, icon, monthly, last4, exp };
     if (old) { const i = list.findIndex(y => y.name === old); if (i >= 0) list[i] = rec; else list.push(rec); }
     else list.push(rec);
-    return guard('Saving', () => writeAccounts(list, old && old !== n ? [old, n] : null).then(() => { if (S.scope === old) S.scope = n; }));
+    return guard('Saving', () => writeAccounts(list, old && old !== n ? [old, n] : null).then(() => { if (S.scope === old) S.scope = n; }), { el });
   }
   if (a === 'del-acct') {
     const n = el.dataset.n;
     if (S.tx.some(t => acctOf(t) === n)) return toast('Move its transactions to another card first', 3200);
-    if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = 'Tap again'; return; }
+    if (!armed(el, 'Remove ' + n + '?')) return;
     if (S.scope === n) S.scope = null;
-    return guard('Removing', () => writeAccounts(S.accounts.filter(x => x.name !== n)));
+    const before = S.accounts.map(x => ({...x}));
+    return guard('Removing', () => writeAccounts(S.accounts.filter(x => x.name !== n)), { el, done:n + ' removed', undo:() => writeAccounts(before) });
   }
   if (a === 'budget') { ev.stopPropagation(); return sheetBudget(el.dataset.n); }
   if (a === 'filter') { S.filter = (S.filter === el.dataset.n) ? null : el.dataset.n; S.limit = 0; render(); if (S.filter) jumpTx(); return; }
@@ -1145,72 +1230,92 @@ document.addEventListener('click', ev => {
   }
   if (a === 'relink') { try { localStorage.removeItem('sp-cfg'); } catch (e) {} CFG = null; S.error = null; return render(); }
   if (a === 'unlink') {
-    if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = 'Tap again to disconnect'; return; }
+    if (!armed(el, 'Tap again to disconnect')) return;
     try { localStorage.removeItem('sp-cfg'); } catch (e) {} CFG = null; closeSheet(); return render();
   }
   if (a === 'retry') { closeSheet(); if (!S.offline) { S.ready = false; render(); } return load(); }
   if (a === 'addcat') return sheetAddCat();
   if (a === 'tx') { if (+el.dataset.r < 0) return toast('Waiting for internet — you can edit it once it’s synced', 3000); return sheetTx(+el.dataset.r); }
   if (a === 'inc') return sheetInc(+el.dataset.r);
-  if (a === 'close') return closeSheet();
+  if (a === 'close') return closeSheet(true);
+  if (a === 'draft-clear') { S.draft = null; return sheetTx(0); }
+  if (a === 'owe-toggle') { el.classList.toggle('on'); if (el.classList.contains('on')) $('#sheet').querySelectorAll('.opt.pick').forEach(x => x.classList.remove('on')); return; }
+  if (a === 'pickpay') { const on = !el.classList.contains('on'); $('#sheet').querySelectorAll('.opt.pick').forEach(x => x.classList.remove('on')); el.classList.toggle('on', on); if (on && $('#owe')) $('#owe').classList.remove('on'); return; }
 
   if (a === 'settle') {
     const t = S.tx.find(x => x.row === +el.dataset.r), i = S.inc.find(x => x.row === +el.dataset.i);
     if (!t || !i) return;
-    return guard('Settling', () => settle(t, i));
+    return guard('Saving', () => settle(t, i), settleOpts(t, i, el));
   }
-  if (a === 'unsettle') { const t = S.tx.find(x => x.row === +el.dataset.r); if (t) return guard('Unsettling', () => unsettle(t)); return; }
-  if (a === 'sug-next') { const r = +el.dataset.i; S.sugSkip[r] = (S.sugSkip[r] || 0) + 1; return render(); }
+  if (a === 'unsettle') {
+    const t = S.tx.find(x => x.row === +el.dataset.r); if (!t || !t.pair) return;
+    const r = t.row, m = t.merchant, ir = t.pair.row, f = t.pair.from;
+    return guard('Saving', () => unsettle(t), { el, done:(t.merchant || 'Purchase') + ' is no longer paid back', undo:async () => settle(findTx(r, m), findInc(ir, f)) });
+  }
+  if (a === 'sug-skip') {
+    const i = S.inc.find(x => x.row === +el.dataset.i); if (!i) return;
+    const n = sugSkip(i); setSugSkip(i, n + 1); render();
+    return toast('Skipped', 5000, { label:'Undo', fn:() => { setSugSkip(i, n); render(); } });
+  }
   if (a === 'sug-no' || a === 'notback') {
     const i = S.inc.find(x => x.row === +el.dataset.i); if (!i) return;
-    const v = i.link === 'no' ? '' : 'no';
-    return guard('Saving', async () => { await verifyInc(i); await putV('Income!F' + i.row, [[v]]); });
-  }
-  if (a === 'owe') {
-    const t = S.tx.find(x => x.row === +el.dataset.r); if (!t) return;
-    const v = t.link === 'owed' ? '' : 'owed';
-    return guard('Saving', async () => { await verifyRow(t); await putV('Log!G' + t.row, [[v]]); });
+    const was = i.link === 'no' ? 'no' : '', v = was ? '' : 'no', r = i.row, f = i.from;
+    return guard('Saving', async () => { await verifyInc(i); await putV('Income!F' + i.row, [[v]]); },
+      { el, done:v ? 'Won’t suggest matches for this transfer' : 'Matches for this transfer are back', undo:async () => { const x = findInc(r, f); await verifyInc(x); await putV('Income!F' + r, [[was]]); } });
   }
   if (a === 'save-budget') {
     const n = el.dataset.n, v = num($('#v').value);
     const list = S.budgets.map(b => ({...b}));
     const icon = picked(); const b = list.find(x => x.name === n); if (b) { b.budget = v; b.icon = icon; } else list.push({ name:n, budget:v, icon });
-    return guard('Saving', () => writeBudgets(list));
+    return guard('Saving', () => writeBudgets(list), { el });
   }
   if (a === 'del-cat') {
-    if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = 'Tap again'; return; }
-    const n = el.dataset.n; return guard('Removing', () => writeBudgets(S.budgets.filter(b => b.name !== n)));
+    const n = el.dataset.n;
+    if (!armed(el, 'Remove ' + n + '?')) return;
+    const before = S.budgets.map(b => ({...b}));
+    return guard('Removing', () => writeBudgets(S.budgets.filter(b => b.name !== n)), { el, done:n + ' removed', undo:() => writeBudgets(before) });
   }
   if (a === 'save-cat') {
     const n = $('#n').value.trim(); if (!n) return $('#n').focus();
     if (S.budgets.some(b => b.name.toLowerCase() === n.toLowerCase())) return toast('That category already exists');
     const list = S.budgets.concat([{ name:n, budget:num($('#v').value), icon:picked() }]);
-    return guard('Adding', () => writeBudgets(list));
+    return guard('Adding', () => writeBudgets(list), { el });
   }
   if (a === 'save-tx') {
+    if (BUSY) return toast('Still saving…');
     const row = el.dataset.r ? +el.dataset.r : 0;
-    const amount = num($('#a').value); if (!(amount > 0)) { toast('Enter an amount'); return $('#a').focus(); }
-    const cat = $('#c').value, merchant = $('#m').value.trim(), d = $('#d').value || nowLocal(), acct = ($('#sheet .sel .on') || {dataset:{n:defAcct()}}).dataset.n;
+    const amount = parseAmt($('#a').value);
+    if (!(amount > 0)) { sheetErr('Enter the amount, like 1.250'); return $('#a').focus(); }
+    const cat = $('#c').value;
+    if (!cat) { sheetErr('Choose a category'); return $('#c').focus(); }
+    if (amount >= 50 && !armed(el, 'Save ' + fmt(amount) + '?')) return;   // a slipped decimal point is the costly typo
+    const merchant = $('#m').value.trim(), d = $('#d').value || nowLocal(), acct = ($('#sheet .sel .on') || {dataset:{n:defAcct()}}).dataset.n;
+    const owedOn = !!$('#owe.on'), pick = $('#sheet .opt.pick.on'), payI = pick ? S.inc.find(x => x.row === +pick.dataset.i) : null;
     if (!row) {
       const lc = locOn() ? freshHere() : null;
-      const item = { id:Date.now().toString(36), range:'Log!A:H', values:[[toCell(d), amount, merchant || 'Cash', cat, 'app', acct, '', lc ? locStr(lc) : '']] };
-      const offlineAdd = () => { setQueue(queue().concat([item])); closeSheet(); S.offline = true; loadCached(); toast('Saved on your phone — it’ll sync when you’re online', 3200); };
+      const item = { id:Date.now().toString(36), range:'Log!A:H', values:[[toCell(d), amount, merchant || 'Cash', cat, 'app', acct, owedOn ? 'owed' : '', lc ? locStr(lc) : '']] };
+      const offlineAdd = () => { setQueue(queue().concat([item])); closeSheet(true); S.offline = true; loadCached(); toast('Saved on your phone — it’ll sync when you’re online', 3200); };
       if (!navigator.onLine) return offlineAdd();
-      toast('Adding…', 8000);
-      return addV(item.range, item.values).then(() => { closeSheet(); toast('Saved'); return load(); },
-        e => isNet(e) ? offlineAdd() : toast('Couldn’t save: ' + String(e && e.message || e).slice(0, 80), 4000));
+      BUSY = true; el.disabled = true; el.classList.add('busy'); el.textContent = 'Saving…';
+      return addV(item.range, item.values).then(() => { BUSY = false; closeSheet(true); toast('Added ' + fmt(amount) + ' · ' + (merchant || 'Cash')); return load(); },
+        e => { BUSY = false; if (isNet(e)) return offlineAdd(); el.disabled = false; el.classList.remove('busy'); el.textContent = 'Save'; sheetErr('Couldn’t save. ' + String(e && e.message || e)); });
     }
     const t = S.tx.find(x => x.row === row);
     return guard('Saving', async () => {
       await verifyRow(t);
+      if (payI) await settle(t, payI);   // checks the row before the edit below changes it
+      else if (!t.pair && owedOn !== (t.link === 'owed')) await putV('Log!G' + row, [[owedOn ? 'owed' : '']]);
       await putV('Log!A' + row + ':F' + row, [[toCell(d), amount, merchant || t.merchant, cat, t.src, acct]]);
       if (t.src !== 'app' && cat !== (t.cat || 'Other') && (merchant || t.merchant)) await learn(merchant || t.merchant, cat);
-    });
+    }, payI ? { el, done:() => paidMsg({ merchant:merchant || t.merchant, amount, acct }, payI) } : { el });
   }
   if (a === 'del-tx') {
-    if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = 'Tap again'; return; }
-    const t = S.tx.find(x => x.row === +el.dataset.r);
-    return guard('Deleting', async () => { await verifyRow(t); await delRow(t.row); });
+    const t = S.tx.find(x => x.row === +el.dataset.r); if (!t) return;
+    if (!armed(el, 'Delete −' + fmt(t.amount) + '?')) return;
+    // keep the whole row so Undo can put it back (it returns at the end of the Log; dates keep the order)
+    const vals = [toCell(t.dt.local), t.amount, t.merchant, t.cat, t.src, t.acct, t.link, t.loc ? locStr(t.loc) : ''];
+    return guard('Deleting', async () => { await verifyRow(t); await delRow(t.row); },
+      { el, done:'Deleted ' + (t.merchant || 'purchase') + ' −' + fmt(t.amount), undo:() => addV('Log!A:H', [vals]) });
   }
 });
 document.addEventListener('input', ev => { if (ev.target.id === 'q') { S.q = ev.target.value; S.limit = 0; $('#txsec').innerHTML = txHtml(); } });
@@ -1218,6 +1323,13 @@ document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') closeSheet();
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[role=button][data-a]')) { ev.preventDefault(); ev.target.click(); }
 });
+// drag the sheet down by its top edge (or from anywhere when it's scrolled to the top) to close it
+(() => {
+  const sh = $('#sheet'); let y0 = null, dy = 0;
+  sh.addEventListener('touchstart', e => { if (sh.scrollTop > 0 || e.target.closest('input,select,textarea')) { y0 = null; return; } y0 = e.touches[0].clientY; dy = 0; sh.style.transition = 'none'; }, { passive:true });
+  sh.addEventListener('touchmove', e => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); sh.style.transform = 'translateY(' + dy + 'px)'; }, { passive:true });
+  sh.addEventListener('touchend', () => { if (y0 === null) return; sh.style.transition = ''; y0 = null; if (dy > 90) closeSheet(); else sh.style.transform = ''; });
+})();
 document.addEventListener('pointermove', ev => { if (ev.target.closest('#chart')) chartHover(ev); else chartLeave(); });
 document.addEventListener('pointerdown', ev => { if (ev.target.closest('#chart')) chartHover(ev); });
 $('#fab').addEventListener('click', () => { sheetTx(0); if (locOn() && !freshHere()) locate().then(p => { const s = $('#locs'); if (s) s.textContent = p ? 'Your current location will be saved' : 'Location not available — saving without it'; }); });
@@ -1234,7 +1346,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 bgLines();
-try { S.range = localStorage.getItem('sp-range') || 'month'; } catch (e) {}
+try { S.range = localStorage.getItem('sp-range') || 'month'; S.sugSkip = JSON.parse(localStorage.getItem('sp-sugskip') || '{}') || {}; } catch (e) {}
 const jumpTodo = location.hash === '#todo';
 if (jumpTodo) { S.filter = UNC; history.replaceState(null, '', location.pathname + location.search); }
 if (WEB && !CFG) render(); else (loadCached(), load()).then(() => { if (jumpTodo) { const h = $('#txsec'); if (h) h.scrollIntoView(); } });
