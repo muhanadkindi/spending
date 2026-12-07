@@ -193,6 +193,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .tx .c i{font-style:normal;display:inline-block;width:7px;height:7px;border-radius:2px;background:var(--c);margin-right:6px;vertical-align:1px}
 .tx .a{font-weight:700;font-size:15.5px;white-space:nowrap;text-align:right}
 .tx .a.in{color:var(--good)}
+.tx .a.in.off{color:var(--mute);font-weight:600}   /* shown because it could pay back a purchase here, but it landed in another account */
 .tx .a small{display:block;font-size:11.5px;color:var(--dim);font-weight:500;margin-top:2px}
 .tx.done .m,.tx.done .a{opacity:.55}
 .tx.done .a .v{text-decoration:line-through;text-decoration-thickness:1.5px}
@@ -964,7 +965,7 @@ function txHtml(c){
   const K = [['all', 'All'], ['exp', 'Spent'], ['inc', 'Received']];
   const forced = q || S.filter === UNC || S.filter === 'owed';
   let h = '<div class="sh"><h2>Transactions</h2><span class="r num">' + esc(sum) + '</span></div>' +
-    '<div class="sh ctl"><div class="seg" role="group" aria-label="Show">' + K.map(k => '<button class="' + (kind === k[0] ? 'on' : '') + '" data-a="kind" data-v="' + k[0] + '" aria-pressed="' + (kind === k[0]) + '">' + k[1] + '</button>').join('') + '</div>' +
+    '<div class="sh ctl"><div class="seg" role="group" aria-label="Show">' + (S.filter ? '<span class="on">Spent</span>' : K.map(k => '<button class="' + (kind === k[0] ? 'on' : '') + '" data-a="kind" data-v="' + k[0] + '" aria-pressed="' + (kind === k[0]) + '">' + k[1] + '</button>').join('')) + '</div>' +
     '<div class="seg" role="group" aria-label="Period">' + (forced ? '<span class="on">All time</span>' :
       '<button class="' + (S.view !== 'all' ? 'on' : '') + '" data-a="view" data-v="month" aria-pressed="' + (S.view !== 'all') + '">' + esc(monthLabel(S.month, true).split(' ')[0]) + '</button><button class="' + (S.view === 'all' ? 'on' : '') + '" data-a="view" data-v="all" aria-pressed="' + (S.view === 'all') + '">All time</button>') + '</div></div>';
   const chips = [];
@@ -1003,8 +1004,9 @@ function incRow(i){
   const col = '#5BD68A';   // money in is green everywhere: icon, amount, tag
   return '<button class="tx' + (i.pair ? ' done' : '') + '" data-a="inc" data-r="' + i.row + '" style="--c:' + col + '">' + ic('transfer', col) +
     '<div class="l"><div class="m">' + esc(i.from || 'Transfer in') + (i.pair ? '<span class="tag ok">Paid back</span>' : '') + '</div><div class="c"><i></i>' +
-    (i.pair ? 'Pays back ' + esc(i.pair.merchant || 'Unnamed') : 'Income') + ' · ' + esc(incAcctOf(i)) + ' · ' + esc(i.dt.time) + '</div></div>' +
-    '<div class="a num in"><span class="v">+' + esc(fmt(i.amount)) + '</span></div></button>';
+    (i.pair ? 'Pays back ' + esc(i.pair.merchant || 'Unnamed') + ' · ' + esc(incAcctOf(i))
+      : incInScope(i) ? 'Received · ' + esc(incAcctOf(i)) : 'In ' + esc(incAcctOf(i)) + ' · not counted here') + ' · ' + esc(i.dt.time) + '</div></div>' +
+    '<div class="a num in' + (!i.pair && !incInScope(i) ? ' off' : '') + '"><span class="v">+' + esc(fmt(i.amount)) + '</span></div></button>';
 }
 
 /* ---------- sheet (bottom drawer) ---------- */
