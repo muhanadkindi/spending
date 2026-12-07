@@ -107,6 +107,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
 .tab{height:34px;padding:0 14px;border-radius:var(--rs);border:1px solid var(--line);font-size:13px;font-weight:500;color:var(--mute);white-space:nowrap;flex:none}
+.tab.fixed{display:inline-flex;align-items:center}
 .tab.on{background:rgba(185,135,255,.14);border-color:rgba(185,135,255,.45);color:var(--ink)}
 .under{display:flex;gap:22px;margin-bottom:12px}
 .under button{font-size:15px;font-weight:500;color:var(--mute);padding:4px 0;border-bottom:2px solid transparent}
@@ -117,6 +118,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .sug .q{font-size:15px;font-weight:500;line-height:1.45}
 .sug .q b{font-weight:700}
 .sug .btns{margin-top:12px}
+.sug .eff{margin-top:6px;font-size:13.5px;color:var(--mute)}
 
 /* chart */
 .chart{position:relative;border-radius:var(--r);background:linear-gradient(180deg,rgba(185,135,255,.06),transparent 70%);padding:6px 0 0;touch-action:pan-y}
@@ -615,7 +617,8 @@ function compute(){
   const spent = tx.reduce((a, t) => a + t.net, 0);
   const received = S.inc.filter(i => i.dt.key === S.month && incInScope(i)).reduce((a, i) => a + i.net, 0);
   const sa = S.scope ? acctObj(S.scope) : null;
-  const target = S.scope ? (sa ? sa.monthly : 0) : S.accounts.reduce((a, x) => a + (x.monthly || 0), 0);
+  // Only a single account with a monthly amount has a "left"; the all-accounts view just adds up spending.
+  const target = S.scope && sa ? sa.monthly : 0;
   const by = {};
   tx.forEach(t => { const c = t.cat || 'Uncategorised'; by[c] = (by[c] || 0) + t.net; });
   const names = S.budgets.map(b => b.name);
@@ -627,7 +630,7 @@ function compute(){
   const accts = anames.map(n => ({ name:n,
     spent: txAll.filter(t => acctOf(t) === n).reduce((a, t) => a + t.net, 0),
     monthly: (acctObj(n) || {}).monthly || 0 }));
-  return { tx, spent, received, cats, accts, target, useB: target > 0 };
+  return { tx, spent, received, cats, accts, target, useB: S.scope ? target > 0 : S.accounts.some(a => a.monthly > 0) };
 }
 
 /* ---------- look ---------- */
@@ -782,7 +785,8 @@ function render(){
     '<div class="month"><button data-a="prev"' + (mi <= 0 ? ' disabled' : '') + ' aria-label="Previous month">' + ui('left') + '</button><span>' + esc(monthLabel(S.month, true)) + '</span>' +
     '<button data-a="next"' + (mi >= months.length - 1 ? ' disabled' : '') + ' aria-label="Next month">' + ui('right') + '</button></div></div>' +
     '<div class="pills num">' + (T > 0 ? '<span class="pill' + (over ? ' warn' : '') + '">Spent <b>' + esc(fmt(c.spent)) + '</b> of ' + esc(fmt(T)) + '</span><span class="pill">' + Math.round(c.spent / T * 100) + '% used</span>'
-      : (S.scope ? '<button class="pill" data-a="acct-edit" data-n="' + esc(S.scope) + '">Set a monthly amount</button>' : '')) +
+      : (S.scope ? '<button class="pill" data-a="acct-edit" data-n="' + esc(S.scope) + '">Set a monthly amount</button>'
+        : c.accts.filter(a => a.monthly > 0).map(a => '<span class="pill">' + esc(a.name) + ' <b>' + esc(fmt(a.monthly - a.spent)) + '</b> left</span>').join(''))) +
     (c.received > 0 ? '<span class="pill">Received <b>+' + esc(fmt(c.received)) + '</b></span>' : '') + '</div>' +
     (T > 0 ? '<div class="prog' + (over ? ' over' : '') + '"><i style="width:' + pct + '%"></i></div>' : '') + '</div>';
 
@@ -806,6 +810,7 @@ function render(){
     html += '<div class="sug"><div class="q">You got <b class="num">+' + esc(fmt(s.i.amount)) + '</b>' + (s.i.from ? ' from <b>' + esc(s.i.from) + '</b>' : '') + ' on ' + esc(dLabel(s.i.dt)) + (S.scope && incAcctOf(s.i) !== S.scope ? ' (to ' + esc(incAcctOf(s.i)) + ')' : '') +
       '. Is it paying back <b>' + esc(t.merchant || 'Unnamed') + '</b> <span class="num">(' + esc(fmt(t.amount)) + ', ' + esc(dLabel(t.dt)) + ')</span>?' +
       (s.c.length > 1 ? ' <span class="mute num">' + (k + 1) + ' of ' + s.c.length + '</span>' : '') + '</div>' +
+      '<div class="eff num">Yes takes ' + esc(fmt(Math.min(t.amount, s.i.amount))) + ' off what you’ve spent from ' + esc(acctOf(t)) + '.</div>' +
       '<div class="btns"><button class="btn good sm press" data-a="settle" data-r="' + t.row + '" data-i="' + s.i.row + '">Yes, paid back</button>' +
       '<button class="btn sm press" data-a="sug-skip" data-i="' + s.i.row + '">' + (k + 1 < s.c.length ? 'No, show another' : 'Not this one') + '</button></div>' +
       '<button class="alt" data-a="sug-no" data-i="' + s.i.row + '">This transfer isn’t a payback</button></div>';
@@ -831,31 +836,32 @@ function render(){
 
   // transactions
   html += '<div class="sec" id="txsec">' + txHtml(c) + '</div>';
-  html += '<div class="foot-note"><span>Synced with your Sheet</span><a href="https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/edit" target="_blank" rel="noopener">Open Sheet</a></div>';
+  html += '<div class="foot-note"><span>' + (S.offline ? 'Offline · last synced ' : 'Synced ') + esc(syncAgo() || 'just now') + '</span><a href="https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/edit" target="_blank" rel="noopener">Open Sheet</a></div>';
   app.innerHTML = html;
   const card = $('#cards .acard.on'); if (card && S.cardScroll !== S.scope) { $('#cards').scrollLeft = card.offsetLeft - 18; S.cardScroll = S.scope; }
 }
 
 function overviewHtml(c, T, left){
   const pk = prevKey(S.month);
-  const prevSpent = S.tx.filter(t => t.dt.key === pk && inScope(t)).reduce((a, t) => a + t.net, 0);
-  const prevInc = S.inc.filter(i => i.dt.key === pk && incInScope(i)).reduce((a, i) => a + i.net, 0);
   const [y, m] = S.month.split('-').map(Number);
   const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const isCur = S.month === curMonth();
   const elapsed = isCur ? new Date().getDate() : dim;
+  // this month so far vs the same days of last month (1–7 Dec vs 1–7 Nov), never a part month vs a whole one
+  const prevSpent = S.tx.filter(t => t.dt.key === pk && inScope(t) && t.dt.d <= elapsed).reduce((a, t) => a + t.net, 0);
+  const vsLabel = isCur ? '1–' + elapsed + ' ' + monthLabel(pk, true).split(' ')[0] : monthLabel(pk, true).split(' ')[0];
   const daysLeft = dim - elapsed + 1;
   const byDay = {}; c.tx.forEach(t => { byDay[t.dt.day] = (byDay[t.dt.day] || 0) + t.net; });
   const topDay = Object.keys(byDay).sort((a, b) => byDay[b] - byDay[a])[0];
   const big = c.tx.slice().sort((a, b) => b.net - a.net)[0];
   const owed = S.tx.filter(t => t.link === 'owed' && !t.pair && inScope(t));
   const owedSum = owed.reduce((a, t) => a + t.amount, 0);
-  const spentD = pctTxt(c.spent, prevSpent), incD = pctTxt(c.received, prevInc);
-  const delta = (d, good) => d === null ? '' : '<span class="d ' + (d >= 0 ? (good ? 'gup' : 'up') : (good ? 'gdown' : 'down')) + '">' + (d >= 0 ? '+' : '') + d + '%</span>';
+  const spentD = prevSpent >= 1 ? pctTxt(c.spent, prevSpent) : null;
+  const delta = (d, good) => d === null || Math.abs(d) > 300 ? '' : '<span class="d ' + (d >= 0 ? (good ? 'gup' : 'up') : (good ? 'gdown' : 'down')) + '">' + (d >= 0 ? '+' : '') + d + '%</span>';
   const tile = (cls, icon, d, k, v, extra) => '<div class="tile ' + cls + '"' + (extra || '') + '><div class="t">' + ui(icon) + d + '</div><div><div class="k">' + k + '</div><div class="v num">' + v + '</div></div></div>';
   const pace = elapsed > 0 ? c.spent / elapsed * dim : 0;
-  let h = '<div class="sec"><div class="sh"><h2>' + esc(monthLabel(S.month).split(' ')[0]) + ' overview</h2><span class="r">vs ' + esc(monthLabel(pk, true).split(' ')[0]) + '</span></div><div class="ov">';
-  h += tile('inc', 'down', delta(incD, true), 'Income', '+' + esc(fmt(c.received)));
+  let h = '<div class="sec"><div class="sh"><h2>' + esc(monthLabel(S.month).split(' ')[0]) + ' overview</h2><span class="r">vs ' + esc(vsLabel) + '</span></div><div class="ov">';
+  h += tile('inc', 'down', '', 'Income', '+' + esc(fmt(c.received)));
   h += tile('exp', 'up', delta(spentD, false), 'Spent', esc(fmt(c.spent)));
   if (isCur && T > 0) h += tile('acc', 'pace', '', 'Safe to spend / day', left > 0 ? esc(fmt(left / daysLeft)) + '<small> · ' + daysLeft + 'd left</small>' : '0.000');
   else h += tile('', 'pace', '', 'Average / day', esc(fmt(c.spent / Math.max(1, elapsed))));
@@ -888,12 +894,15 @@ function txHtml(c){
   }
   inn.forEach(i => { i.isInc = true; });
   const list = out.concat(inn).sort((a, b) => b.dt.ts - a.dt.ts);
-  const sOut = out.reduce((a, x) => a + x.net, 0), sIn = inn.reduce((a, x) => a + x.amount, 0);
-  const sum = [out.length || kind === 'exp' ? '-' + fmt(sOut) : '', inn.length || kind === 'inc' ? '+' + fmt(sIn) : ''].filter(Boolean).join(' · ');
-  const K = [['all', 'All'], ['exp', 'Spendings'], ['inc', 'Incomes']];
+  // same rule as the Income tile: money that landed in this view's account, after paybacks
+  const sOut = out.reduce((a, x) => a + x.net, 0), sIn = inn.filter(incInScope).reduce((a, x) => a + x.net, 0);
+  const sum = [out.length || kind === 'exp' ? '-' + fmt(sOut) : '', inn.some(incInScope) || kind === 'inc' ? '+' + fmt(sIn) : ''].filter(Boolean).join(' · ');
+  const K = [['all', 'All'], ['exp', 'Spent'], ['inc', 'Received']];
+  const forced = q || S.filter === UNC || S.filter === 'owed';
   let h = '<div class="sh"><h2>Transactions</h2><span class="r num">' + esc(sum) + '</span></div>' +
     '<div class="sh" style="margin-bottom:10px"><div class="under" style="margin:0">' + K.map(k => '<button class="' + (kind === k[0] ? 'on' : '') + '" data-a="kind" data-v="' + k[0] + '">' + k[1] + '</button>').join('') + '</div>' +
-    '<div class="tabs"><button class="tab' + (S.view !== 'all' ? ' on' : '') + '" data-a="view" data-v="month">Month</button><button class="tab' + (S.view === 'all' ? ' on' : '') + '" data-a="view" data-v="all">All</button></div></div>';
+    '<div class="tabs">' + (forced ? '<span class="tab on fixed">All time</span>' :
+      '<button class="tab' + (S.view !== 'all' ? ' on' : '') + '" data-a="view" data-v="month">' + esc(monthLabel(S.month, true).split(' ')[0]) + '</button><button class="tab' + (S.view === 'all' ? ' on' : '') + '" data-a="view" data-v="all">All time</button>') + '</div></div>';
   const chips = [];
   if (S.filter) chips.push('<button class="chip" data-a="clearfilter">' + esc(S.filter === 'owed' ? 'Owed to you' : S.filter) + ' ' + ui('x') + '</button>');
   if (q) chips.push('<span class="chip">“' + esc(S.q.trim()) + '”</span>');
@@ -914,7 +923,7 @@ function txHtml(c){
 function curDay(off){ const t = new Date(Date.now() + (off || 0) * DAY); return t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()); }
 function txRow(t){
   const cat = t.cat || 'Uncategorised', col = catColor(cat);
-  const tag = t.pending ? '<span class="tag wait">Not synced</span>' : t.pair ? '<span class="tag ok">Settled</span>' : t.link === 'owed' ? '<span class="tag owe">Owed</span>' : '';
+  const tag = t.pending ? '<span class="tag wait">Not synced</span>' : t.pair ? '<span class="tag ok">Paid back</span>' : t.link === 'owed' ? '<span class="tag owe">Owed</span>' : '';
   return '<button class="tx' + (t.pair ? ' done' : '') + '" data-a="tx" data-r="' + t.row + '" style="--c:' + col + '">' + ic(catIcon(t.cat || 'Other'), col) +
     '<div class="l"><div class="m">' + esc(t.merchant || 'Unnamed') + tag + '</div><div class="c"><i></i>' + esc(cat) + ' · ' + esc(acctOf(t)) + ' · ' + esc(t.dt.time) + (t.loc ? ' <svg class="pin" viewBox="0 0 24 24" aria-label="Has location"><path d="' + UI.pin + '"/></svg>' : '') + '</div></div>' +
     '<div class="a num"><span class="v">-' + esc(fmt(t.amount)) + '</span>' + (t.pair ? '<small>+' + esc(fmt(t.pair.amount)) + ' back</small>' : '') + '</div></button>';
@@ -923,7 +932,7 @@ function incRow(i){
   const col = i.pair ? '#22B07D' : '#4F8FE8';
   return '<button class="tx' + (i.pair ? ' done' : '') + '" data-a="inc" data-r="' + i.row + '" style="--c:' + col + '">' + ic('transfer', col) +
     '<div class="l"><div class="m">' + esc(i.from || 'Transfer in') + (i.pair ? '<span class="tag ok">Paid back</span>' : '') + '</div><div class="c"><i></i>' +
-    (i.pair ? 'For ' + esc(i.pair.merchant || 'Unnamed') : 'Income') + ' · ' + esc(incAcctOf(i)) + ' · ' + esc(i.dt.time) + '</div></div>' +
+    (i.pair ? 'Pays back ' + esc(i.pair.merchant || 'Unnamed') : 'Income') + ' · ' + esc(incAcctOf(i)) + ' · ' + esc(i.dt.time) + '</div></div>' +
     '<div class="a num in"><span class="v">+' + esc(fmt(i.amount)) + '</span></div></button>';
 }
 
@@ -1063,7 +1072,7 @@ function sheetTx(row){
   let back = '';
   if (t && t.pair) {
     back = '<div class="lab">Paid back</div><div class="opt best">' + ic('transfer', '#22B07D') + '<div class="l"><div>' + esc(t.pair.from || 'Transfer in') + '</div><div class="s">' + esc(dLabel(t.pair.dt)) + ' · counts ' + esc(fmt(t.net)) + ' as spent</div></div><div class="a num" style="color:var(--good)">+' + esc(fmt(t.pair.amount)) + '</div></div>' +
-      '<button class="btn sm press" style="width:100%" data-a="unsettle" data-r="' + t.row + '">Unsettle</button>';
+      '<button class="btn sm press" style="width:100%" data-a="unsettle" data-r="' + t.row + '">Not paid back after all</button>';
   } else if (t) {
     const cands = incFor(t).slice(0, 4);
     back = owe + (cands.length ? '<div class="lab">Already paid back? Pick the transfer, then Save</div>' + cands.map(i => optPay(i)).join('') : '');
@@ -1087,7 +1096,7 @@ function sheetInc(row){
   let h = '<h3 class="num">+' + esc(fmt(i.amount)) + ' OMR</h3><div class="hint" style="margin:-8px 0 16px">' + esc(i.from || 'Transfer in') + ' · ' + esc(dLabel(i.dt, { weekday:'short', year:'numeric' })) + ' · ' + esc(i.dt.time) + ' · ' + esc(incAcctOf(i)) + '</div>';
   if (i.pair) {
     h += '<div class="lab">Pays back</div>' + optExp(i.pair, true, i).replace('data-a="settle"', 'data-a="noop"') +
-      '<button class="btn sm press" style="width:100%" data-a="unsettle" data-r="' + i.pair.row + '">Unsettle</button>';
+      '<button class="btn sm press" style="width:100%" data-a="unsettle" data-r="' + i.pair.row + '">Not paid back after all</button>';
   } else {
     const cands = expFor(i, false).slice(0, 5);
     h += '<div class="lab">Is this paying you back? Tap what it was for</div>' + (cands.length ? cands.map((t, k) => optExp(t, k === 0 && near(i.amount, t.amount), i)).join('') : '<div class="hint">No purchases in the 60 days before this.</div>') +
