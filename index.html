@@ -108,6 +108,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .sh h2::before{content:'';width:3px;height:17px;border-radius:2px;background:var(--acc)}
 .sh.ctl{margin-bottom:12px;flex-wrap:wrap}
 .sh .r{font-size:14px;color:var(--mute);font-weight:500}
+.sh button.r{display:inline-flex;align-items:center;min-height:44px;margin:-12px -6px;padding:0 6px;color:var(--acc);font-weight:600}
 .seg{display:inline-flex;gap:2px;padding:3px;border-radius:var(--rb);background:rgba(255,255,255,.04);border:1px solid var(--line);flex:none}
 .seg button,.seg span{position:relative;height:40px;min-width:44px;padding:0 12px;border-radius:9px;font-size:13.5px;font-weight:600;color:var(--mute);white-space:nowrap;display:inline-flex;align-items:center;justify-content:center}
 .seg .on{background:rgba(185,135,255,.18);color:var(--ink)}
@@ -227,6 +228,9 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
   padding:12px 18px calc(env(safe-area-inset-bottom) + 20px);transform:translateY(110%);transition:transform .28s cubic-bezier(.2,.8,.2,1);max-height:92vh;overflow:auto}
 #sheet::before{content:'';display:block;width:40px;height:4px;border-radius:2px;background:var(--line2);margin:0 auto 14px}
 #sheet.on{transform:none}
+/* Save stays in reach however long the form is */
+#sheet:has(> .btns:last-child){padding-bottom:0}
+#sheet > .btns:last-child{position:sticky;bottom:0;z-index:2;margin:16px -18px 0;padding:12px 18px calc(env(safe-area-inset-bottom) + 20px);background:var(--card);border-top:1px solid var(--line)}
 #sheet h3{margin:0 0 16px;font-size:21px;font-weight:700;letter-spacing:-.01em}
 .field{margin-bottom:14px}
 .field label{display:block;font-size:13px;font-weight:500;color:var(--mute);margin-bottom:6px}
@@ -265,9 +269,12 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .menu .opt{font-weight:500}
 .lab{font-size:13px;font-weight:500;color:var(--mute);margin:18px 0 8px}
 
-#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translate(-50%,20px);background:var(--raise);border:1px solid var(--line2);
-  padding:11px 16px;border-radius:12px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:all .2s;max-width:86vw;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.4)}
-#toast.on{opacity:1;transform:translate(-50%,0)}
+/* full width up to a readable measure, so a payback confirmation reads on one or two lines */
+#toast{position:fixed;left:16px;right:16px;margin:0 auto;width:fit-content;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateY(20px);background:var(--raise);border:1px solid var(--line2);
+  padding:11px 16px;border-radius:12px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:min(440px,calc(100vw - 32px));text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+#toast.on{opacity:1;transform:none}
+#toast.top{bottom:auto;top:calc(env(safe-area-inset-top) + 12px);transform:translateY(-20px)}   /* above an open sheet, never over its error or buttons */
+#toast.top.on{transform:none}
 #toast.act{display:flex;align-items:center;gap:14px;text-align:left;padding:6px 6px 6px 16px}
 #toast.act.on{pointer-events:auto}
 #toast button{flex:none;height:40px;padding:0 14px;border-radius:9px;background:rgba(185,135,255,.16);color:var(--acc);font-weight:700}
@@ -1033,6 +1040,7 @@ let toastT;
 function toast(msg, ms, action){
   const t = $('#toast'); t.textContent = msg; t.classList.toggle('act', !!action);
   if (action) { const b = document.createElement('button'); b.textContent = action.label; b.onclick = () => { t.classList.remove('on'); action.fn(); }; t.appendChild(b); }
+  t.classList.toggle('top', $('#sheet').classList.contains('on'));
   t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms || 2200);
 }
 const catOptions = sel => {
@@ -1163,10 +1171,10 @@ function sheetTx(row){
     (d ? '<div class="draft"><span>Restored what you were typing</span><button data-a="draft-clear">Clear</button></div>' : '') +
     '<div class="field"><label for="a">Amount (OMR)</label><input id="a" inputmode="decimal" value="' + (t ? t.amount.toFixed(3) : d ? esc(d.a) : '') + '" placeholder="0.000"></div>' +
     '<div class="field"><label for="m">Merchant</label><input id="m" value="' + esc(t ? t.merchant : d ? d.m : '') + '" placeholder="' + (t ? '' : 'Cash') + '"></div>' +
-    '<div class="field"><label for="c">Category</label><select id="c">' + catOptions(t ? (t.cat || 'Other') : d ? d.c : '') + '</select></div>' +
+    '<div class="field"><label for="c">Category</label><select id="c">' + catOptions(t ? (t.cat || 'Other') : d ? d.c : '') + '</select>' +
+    (t && t.src !== 'app' ? '<div class="hint" style="margin-top:6px">Changing it teaches future matches for this merchant.</div>' : '') + '</div>' +
     '<div class="field"><label>Paid from</label>' + acctPicker(t ? acctOf(t) : (d && d.acct) || S.scope || defAcct()) + '</div>' +
-    '<div class="field"><label for="d">Date</label><input id="d" type="datetime-local" value="' + (t ? t.dt.local : d && d.d ? esc(d.d) : nowLocal()) + '"></div>' + locBlock(t) +
-    (t && t.src !== 'app' ? '<div class="hint">Changing the category teaches future matches for this merchant.</div>' : '') + back +
+    '<div class="field"><label for="d">Date</label><input id="d" type="datetime-local" value="' + (t ? t.dt.local : d && d.d ? esc(d.d) : nowLocal()) + '"></div>' + back + locBlock(t) +
     '<div class="btns">' + (t ? '<button class="btn danger press" data-a="del-tx" data-r="' + t.row + '">Delete</button>' : '') +
     '<button class="btn press" data-a="close">Cancel</button><button class="btn primary press" data-a="save-tx" data-r="' + (t ? t.row : '') + '">Save</button></div>', t ? 'edit' : 'add');
 }
