@@ -462,10 +462,52 @@ const getV = async range => {
 };
 const getMany = ranges => VIA ? gs('apiGet', ranges).then(r => r.map(x => x || []))
   : Promise.all(ranges.map(r => getV(r).catch(e => { if (/^Accounts/.test(r)) return []; throw e; })));
-const putV = (range, values) => VIA ? gs('apiPut', range, values) : call('update_values', {spreadsheetId:SHEET_ID, range, values});
-const addV = (range, values) => VIA ? gs('apiAdd', range, values) : call('append_values', {spreadsheetId:SHEET_ID, range, values});
-const clrV = ranges => VIA ? gs('apiClear', ranges) : call('batch_clear_values', {spreadsheetId:SHEET_ID, ranges});
-const delRow = row => VIA ? gs('apiDeleteRow', 'Log', row) : clrV(['Log!A' + row + ':F' + row]);
+const putV_ = (range, values) => VIA ? gs('apiPut', range, values) : call('update_values', {spreadsheetId:SHEET_ID, range, values});
+const addV_ = (range, values) => VIA ? gs('apiAdd', range, values) : call('append_values', {spreadsheetId:SHEET_ID, range, values});
+const clrV_ = ranges => VIA ? gs('apiClear', ranges) : call('batch_clear_values', {spreadsheetId:SHEET_ID, ranges});
+const delRow_ = row => VIA ? gs('apiDeleteRow', 'Log', row) : clrV_(['Log!A' + row + ':F' + row]);
+// A save used to be 4–5 calls in a row (check the row, write, write the note, learn the rule), each 1–3 s.
+// Inside commit() every check and write is collected instead, then sent as ONE apiBatch call.
+// The artifact (MCP) mode, and a script that hasn't been redeployed with apiBatch yet, still write one by one.
+let BATCH = null, NOBATCH = !VIA;
+const queueOp = o => { BATCH.push(o); return Promise.resolve(true); };
+const putV = (range, values) => BATCH ? queueOp({ op:'put', range, values }) : putV_(range, values);
+const addV = (range, values) => BATCH ? queueOp({ op:'add', range, values }) : addV_(range, values);
+const clrV = ranges => BATCH ? queueOp({ op:'clear', ranges }) : clrV_(ranges);
+const delRow = row => BATCH ? queueOp({ op:'del', sheet:'Log', row }) : delRow_(row);
+const ruleV = (key, cat) => BATCH ? queueOp({ op:'rule', key, cat }) : ruleV_(key, cat);
+const CHANGED = 'The Sheet changed — refreshed, try again';
+const SMS_SHORTCUT = 'Log bank SMS';   // the Shortcut on the phone that sends one bank SMS to the SMS script
+async function ruleV_(key, cat){   // one-by-one version of the script's rule_(): cat null forgets the rule
+  const rules = (await getV('Rules!A2:B400')).filter(r => r && r[0]).map(r => [r[0], r[1]]);
+  const n0 = rules.length, i = rules.findIndex(r => String(r[0]).trim().toLowerCase() === key);
+  if (cat === null) { if (i < 0) return; rules.splice(i, 1); }
+  else if (i >= 0) rules[i] = [rules[i][0], cat]; else rules.unshift([key, cat]);
+  if (rules.length) await putV_('Rules!A2:B' + (rules.length + 1), rules);
+  if (rules.length < n0) await clrV_(['Rules!A' + (rules.length + 2) + ':B' + (n0 + 1)]);
+}
+async function commit(fn){
+  BATCH = []; let ops;
+  try { await fn(); } finally { ops = BATCH; BATCH = null; }
+  if (ops.length) await sendOps(ops);
+}
+async function sendOps(ops){
+  if (!NOBATCH) {
+    try { return await gs('apiBatch', ops); }
+    catch (e) { if (!/Unknown call|is not a function/i.test(String(e && e.message || e))) throw e; NOBATCH = true; }
+  }
+  for (const o of ops) if (o.op === 'check') {
+    const x = (await getV(o.range))[0] || [];
+    if (Object.keys(o.text || {}).some(c => String(x[c] || '') !== o.text[c]) || Object.keys(o.num || {}).some(c => Math.abs(num(x[c]) - o.num[c]) > 0.0005)) throw new Error(CHANGED);
+  }
+  for (const o of ops) {
+    if (o.op === 'put') await putV_(o.range, o.values);
+    else if (o.op === 'add') await addV_(o.range, o.values);
+    else if (o.op === 'clear') await clrV_(o.ranges);
+    else if (o.op === 'del') await delRow_(o.row);
+    else if (o.op === 'rule') await ruleV_(o.key, o.cat);
+  }
+}
 
 /* ---------- parsing ---------- */
 function num(v){ if (typeof v === 'number') return v; const n = parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')); return isNaN(n) ? 0 : n; }
@@ -558,7 +600,7 @@ function locate(){
 }
 const freshHere = () => here && Date.now() - here.at < 5 * 60000 ? here : null;
 
-const RANGES = ['Log!A2:I3000', 'Income!A2:F1500', 'Budgets!A2:C80', 'Settings!B1', 'Accounts!A2:E40', 'Names!A2:B500'];
+const RANGES = ['Log!A2:I3000', 'Income!A2:F1500', 'Budgets!A2:C80', 'Settings!B1', 'Accounts!A2:E40', 'Names!A2:B500', 'Rules!A2:B400'];
 /* ---------- merchant names: bank POS text → readable; your renames (Names tab) win ---------- */
 // bank POS names → readable: "AL MAJARRAH PO BOX 124 MUSC" → "Al Majarrah"
 function cleanName(raw){
@@ -587,7 +629,8 @@ const nameKeyOf = (m, src) => (src === 'app' ? String(m || '').trim() : cleanNam
 const dispName = (m, src) => S.names[nameKeyOf(m, src)] || (src === 'app' ? String(m || '').trim() : cleanName(m));
 
 function ingest(raw){
-  const [log, inc, bud, set, acc, nms] = raw;
+  const [log, inc, bud, set, acc, nms, rls] = raw;
+  S.rules = rls ? rls.filter(r => r && r[0]).map(r => [String(r[0]), String(r[1] || '')]) : null;
   S.names = {}; (nms || []).forEach(r => { if (r && r[0] && r[1]) S.names[String(r[0]).trim().toLowerCase()] = String(r[1]).trim(); });
   S.tx = []; S.rawCats = []; S.rawAcct = []; S.rawIncAcct = [];
   S.accounts = acc.filter(r => r && r[0]).map(r => ({ name:String(r[0]).trim(), icon:r[1] || '', monthly:num(r[2]), last4:String(r[3] || '').trim(), exp:String(r[4] || '').trim() }));
@@ -641,18 +684,22 @@ let flushing = false;
 async function flushQueue(){
   if (flushing || !navigator.onLine) return;
   const q = queue(); if (!q.length) return;
-  flushing = true; let sent = 0;
+  flushing = true; render(); let sent = 0, wasOffline = 0;
   try {
     for (const item of q.slice()) {
       const v = item.values[0];
-      // skip if it already reached the Sheet (e.g. the answer got lost on a bad connection)
-      const there = S.tx.some(t => !t.pending && t.src === 'app' && t.dt.local === (parseDT(v[0]) || {}).local && Math.abs(t.amount - num(v[1])) < 0.0005 && t.merchant === v[2]);
-      if (!there) await addV(item.range, item.values);
-      setQueue(queue().filter(x => x.id !== item.id)); sent++;
+      // only a retry can already be in the Sheet (its answer got lost on a bad connection), so only then skip a match
+      const there = item.tries && S.tx.some(t => !t.pending && t.src === 'app' && t.dt.local === (parseDT(v[0]) || {}).local && Math.abs(t.amount - num(v[1])) < 0.0005 && t.merchant === v[2]);
+      if (!there) { setQueue(queue().map(x => x.id === item.id ? Object.assign({}, x, { tries:(x.tries || 0) + 1 }) : x)); await addV_(item.range, item.values); }
+      setQueue(queue().filter(x => x.id !== item.id)); sent++; if (item.offline) wasOffline++;
     }
-  } catch (e) {}
+  } catch (e) {
+    if (isNet(e)) S.offline = true;
+    else toast('Couldn’t save a purchase. ' + String(e && e.message || e) + ' It’ll try again.', 6500);
+  }
   flushing = false;
-  if (sent) { toast(sent === 1 ? 'Synced 1 offline purchase' : 'Synced ' + sent + ' offline purchases'); await load(); }
+  if (wasOffline) toast(wasOffline === 1 ? 'Synced 1 offline purchase' : 'Synced ' + wasOffline + ' offline purchases');
+  if (sent) await load(); else render();
 }
 function syncAgo(){
   if (!S.syncedAt) return '';
@@ -1077,7 +1124,7 @@ function quickCats(t){
 function curDay(off){ const t = new Date(Date.now() + (off || 0) * DAY); return t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()); }
 function txRow(t){
   const cat = t.cat || 'Uncategorised', col = catColor(cat);
-  const tag = t.pending ? '<span class="tag wait">Not synced</span>' : needsCat(t) ? '<span class="tag need">Needs category</span>' : t.pair ? '<span class="tag ok">Paid back</span>' : t.link === 'owed' ? '<span class="tag owe">Owed</span>' : '';
+  const tag = t.pending ? (flushing && navigator.onLine ? '<span class="tag">Saving…</span>' : '<span class="tag wait">Not synced</span>') : needsCat(t) ? '<span class="tag need">Needs category</span>' : t.pair ? '<span class="tag ok">Paid back</span>' : t.link === 'owed' ? '<span class="tag owe">Owed</span>' : '';
   return '<button class="tx' + (t.pair ? ' done' : '') + '" data-a="tx" data-r="' + t.row + '" style="--c:' + col + '">' + ic(catIcon(t.cat || 'Other'), col) +
     '<div class="l"><div class="m">' + esc(t.name || 'Unnamed') + tag + '</div><div class="c"><i></i>' + esc(cat) + ' · ' + esc(acctOf(t)) + ' · ' + esc(t.dt.time) + (t.loc ? ' <svg class="pin" viewBox="0 0 24 24" aria-label="Has location"><path d="' + UI.pin + '"/></svg>' : '') + '</div>' + (t.note ? '<div class="nt">' + esc(t.note) + '</div>' : '') + '</div>' +
     '<div class="a num"><span class="v">-' + esc(fmt(t.amount)) + '</span>' + (t.pair ? '<small>+' + esc(fmt(t.pair.amount)) + ' back</small>' : '') + '</div></button>';
@@ -1147,17 +1194,20 @@ async function guard(label, fn, o){
   if (!navigator.onLine) return sheetErr('You’re offline. Try again when you’re connected.');
   BUSY = true;
   const el = o.el, was = el && el.innerHTML;
-  if (el) { el.disabled = true; el.classList.add('busy'); el.textContent = label + '…'; } else toast(label + '…', 8000);
+  if (o.local) { o.local(); closeSheet(true); render(); toast(label + '…', 8000); }   // show the change now, save behind
+  else if (el) { el.disabled = true; el.classList.add('busy'); el.textContent = label + '…'; } else toast(label + '…', 8000);
   try {
-    await fn(); BUSY = false; closeSheet(true); await load();
+    await commit(fn); BUSY = false; if (!o.local) closeSheet(true);
     const msg = typeof o.done === 'function' ? o.done() : o.done;
-    toast(msg || 'Saved', o.undo ? 6500 : 2200, o.undo ? { label:'Undo', fn:() => guard('Undoing', o.undo, { done:'Undone' }) } : null);
+    toast(msg || 'Saved', o.undo ? 6500 : 2200, o.undo ? { label:'Undo', fn:async () => { if (loading) await loading; guard('Undoing', o.undo, { done:'Undone' }); } } : null);
+    load();   // quietly pick up row numbers and the SMS script's rows; the screen already shows the change
   } catch (e) {
     BUSY = false;
-    if (el && el.isConnected) { el.disabled = false; el.classList.remove('busy'); el.innerHTML = was; }
     const m = String(e && e.message || e);
-    if ($('#sheet').classList.contains('on')) sheetErr('Couldn’t save. ' + m); else toast('Couldn’t save. ' + m, 6000);
-    await load();
+    if (!o.local && el && el.isConnected) { el.disabled = false; el.classList.remove('busy'); el.innerHTML = was; }
+    if (o.local) toast('Couldn’t save, so it was put back. ' + m, 9000, { label:'Try again', fn:async () => { if (loading) await loading; guard(label, fn, o); } });
+    else if ($('#sheet').classList.contains('on')) sheetErr('Couldn’t save. ' + m); else toast('Couldn’t save. ' + m, 6500);
+    load();
   }
 }
 // Undo helpers find rows again after the reload, and refuse if the Sheet changed meanwhile.
@@ -1245,6 +1295,7 @@ function sheetTx(row){
   } else back = owe;
   openSheet('<h3>' + (t ? 'Edit transaction' : 'Add transaction') + '</h3>' +
     (d ? '<div class="draft"><span>Restored what you were typing</span><button data-a="draft-clear">Clear</button></div>' : '') +
+    (t ? '' : '<button class="alt smsadd" data-a="sms-paste">Missed a bank SMS? Copy it, then tap here</button>') +
     '<div class="field"><label for="a">Amount (OMR)</label><input id="a" inputmode="decimal" value="' + (t ? t.amount.toFixed(3) : d ? esc(d.a) : '') + '" placeholder="0.000"></div>' +
     '<div class="field"><label for="m">Merchant</label><input id="m" value="' + esc(t ? t.merchant : d ? d.m : '') + '" placeholder="' + (t ? '' : 'e.g. Cash') + '">' +
     (t && !t.pending ? '<div class="hint shown">Shows as <b>' + esc(t.name) + '</b><button class="lnk" data-a="rename" data-r="' + t.row + '">Rename</button></div>' : '') + '</div>' +
@@ -1345,14 +1396,16 @@ async function writeAccounts(list, rename){
   }
 }
 async function verifyRow(t){
+  if (BATCH) return queueOp({ op:'check', range:'Log!A' + t.row + ':F' + t.row, text:{ 2:t.merchant }, num:{ 1:t.amount } });
   const r = await getV('Log!A' + t.row + ':F' + t.row);
   const x = r[0] || [];
-  if (String(x[2] || '') !== t.merchant || Math.abs(num(x[1]) - t.amount) > 0.0005) throw new Error('The Sheet changed — refreshed, try again');
+  if (String(x[2] || '') !== t.merchant || Math.abs(num(x[1]) - t.amount) > 0.0005) throw new Error(CHANGED);
 }
 async function verifyInc(i){
+  if (BATCH) return queueOp({ op:'check', range:'Income!A' + i.row + ':C' + i.row, text:{ 2:i.from }, num:{ 1:i.amount } });
   const r = await getV('Income!A' + i.row + ':C' + i.row);
   const x = r[0] || [];
-  if (String(x[2] || '') !== i.from || Math.abs(num(x[1]) - i.amount) > 0.0005) throw new Error('The Sheet changed — refreshed, try again');
+  if (String(x[2] || '') !== i.from || Math.abs(num(x[1]) - i.amount) > 0.0005) throw new Error(CHANGED);
 }
 async function settle(t, i){
   const tok = 'S:' + Date.now().toString(36);
@@ -1368,19 +1421,14 @@ async function unsettle(t){
 async function learn(merchant, cat){
   const key = merchant.toLowerCase().replace(/^\d+-/, '').trim();
   if (key.length < 3) return null;
-  const rules = (await getV('Rules!A2:B400')).filter(r => r && r[0]);
-  const before = rules.map(r => [r[0], r[1]]);
-  const i = rules.findIndex(r => String(r[0]).toLowerCase() === key);
-  if (i >= 0) rules[i] = [rules[i][0], cat]; else rules.unshift([key, cat]);
-  await putV('Rules!A2:B' + (rules.length + 1), rules.map(r => [r[0], r[1]]));
-  // relabel other rows of the same merchant that are still "Other"
+  const old = (S.rules || []).find(r => String(r[0]).trim().toLowerCase() === key), prev = old ? old[1] : null;
+  await ruleV(key, cat);
+  // file other rows of the same merchant that are still "Other"
   const changed = [];
-  const col = S.rawCats.map(x => x);
-  S.tx.forEach(t => { if (col[t.row - 2] === 'Other' && t.merchant.toLowerCase().indexOf(key) >= 0) { col[t.row - 2] = cat; changed.push([t.row, t.merchant]); } });
-  if (changed.length) await putV('Log!D2:D' + (col.length + 1), col.map(x => [x]));
+  S.tx.forEach(t => { if (!t.pending && S.rawCats[t.row - 2] === 'Other' && t.merchant.toLowerCase().indexOf(key) >= 0) changed.push([t.row, t.merchant]); });
+  for (const [r] of changed) await putV('Log!D' + r, [[cat]]);
   return async () => {
-    if (before.length) await putV('Rules!A2:B' + (before.length + 1), before);
-    if (rules.length > before.length) await clrV(['Rules!A' + (before.length + 2) + ':B' + (rules.length + 1)]);
+    await ruleV(key, prev);
     for (const [r, m] of changed) { const t = S.tx.find(x => x.row === r && x.merchant === m); if (t && t.cat === cat) await putV('Log!D' + r, [['Other']]); }
   };
 }
@@ -1492,8 +1540,9 @@ document.addEventListener('click', ev => {
     const t = S.tx.find(x => x.row === +el.dataset.r); if (!t) return;
     const n = el.dataset.n, was = t.cat, r = t.row, m = t.merchant;
     let unlearn = null;   // Undo also forgets the rule and un-files the other rows it moved
-    return guard('Saving', async () => { await verifyRow(t); await putV('Log!D' + r, [[n]]); if (m) unlearn = await learn(m, n); },
-      { el, done:() => (t.name || 'Purchase') + ' is now ' + n + (unlearn ? ', and future ones too' : ''),
+    const was0 = Object.assign({}, t);
+    return guard('Saving', async () => { await verifyRow(was0); await putV('Log!D' + r, [[n]]); if (m) unlearn = await learn(m, n); },
+      { el, local:() => { const x = S.tx.find(z => z.row === r && z.merchant === m); if (x) x.cat = n; }, done:() => (t.name || 'Purchase') + ' is now ' + n + (unlearn ? ', and future ones too' : ''),
         undo:async () => { const x = findTx(r, m); await verifyRow(x); await putV('Log!D' + r, [[was]]); if (unlearn) await unlearn(); } });
   }
   if (a === 'clearfilter') { S.filter = null; return render(); }
@@ -1512,6 +1561,11 @@ document.addEventListener('click', ev => {
   if (a === 'unlink') {
     if (!armed(el, 'Tap again to disconnect')) return;
     try { localStorage.removeItem('sp-cfg'); } catch (e) {} CFG = null; closeSheet(); return render();
+  }
+  if (a === 'sms-paste') {   // runs the "Log bank SMS" Shortcut with the copied message; the app reloads when you come back
+    closeSheet(); S.loadedAt = 0;
+    location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(SMS_SHORTCUT) + '&input=clipboard';
+    return;
   }
   if (a === 'retry') { closeSheet(); if (!S.offline) { S.ready = false; render(); } return load(); }
   if (a === 'addcat') return sheetAddCat();
@@ -1578,24 +1632,32 @@ document.addEventListener('click', ev => {
     if (amount >= 50 && !armed(el, 'Save ' + fmt(amount) + '?')) return;   // a slipped decimal point is the costly typo
     const merchant = $('#m').value.trim(), note = $('#nt').value.trim(), d = $('#d').value || nowLocal(), acct = ($('#sheet .sel .on') || {dataset:{n:defAcct()}}).dataset.n;
     const owedOn = !!$('#owe.on'), pick = $('#sheet .opt.pick.on'), payI = pick ? S.inc.find(x => x.row === +pick.dataset.i) : null;
-    if (!row) {
+    if (!row) {   // a new purchase shows at once and goes out through the send queue (which also covers no signal)
+      el.disabled = true;   // a fast double tap must not add it twice
       const lc = locOn() ? freshHere() : null;
       const item = { id:Date.now().toString(36), range:'Log!A:I', values:[[toCell(d), amount, merchant || 'Cash', cat, 'app', acct, owedOn ? 'owed' : '', lc ? locStr(lc) : '', note]] };
-      const offlineAdd = () => { setQueue(queue().concat([item])); closeSheet(true); S.offline = true; loadCached(); toast('Saved on your phone — it’ll sync when you’re online', 3200); };
-      if (!navigator.onLine) return offlineAdd();
-      BUSY = true; el.disabled = true; el.classList.add('busy'); el.textContent = 'Saving…';
-      return addV(item.range, item.values).then(() => { BUSY = false; closeSheet(true); toast('Added ' + fmt(amount) + ' · ' + (merchant || 'Cash')); return load(); },
-        e => { BUSY = false; if (isNet(e)) return offlineAdd(); el.disabled = false; el.classList.remove('busy'); el.textContent = 'Save'; sheetErr('Couldn’t save. ' + String(e && e.message || e)); });
+      if (!navigator.onLine) item.offline = true;
+      setQueue(queue().concat([item])); closeSheet(true); loadCached();
+      toast(item.offline ? 'Saved on your phone — it’ll sync when you’re online' : 'Added ' + fmt(amount) + ' · ' + (merchant || 'Cash'), 3200);
+      if (item.offline) { S.offline = true; render(); } else flushQueue();
+      return;
     }
-    const t = S.tx.find(x => x.row === row);
+    const t = S.tx.find(x => x.row === row); if (!t) return;
+    const was = Object.assign({}, t);   // the row as the Sheet has it: checks and comparisons use this, the screen shows the edit
     return guard('Saving', async () => {
-      await verifyRow(t);
-      if (payI) await settle(t, payI);   // checks the row before the edit below changes it
-      else if (!t.pair && owedOn !== (t.link === 'owed')) await putV('Log!G' + row, [[owedOn ? 'owed' : '']]);
-      await putV('Log!A' + row + ':F' + row, [[toCell(d), amount, merchant || t.merchant, cat, t.src, acct]]);
-      if (note !== t.note) await putV('Log!I' + row, [[note]]);
-      if (t.src !== 'app' && cat !== (t.cat || 'Other') && (merchant || t.merchant)) await learn(merchant || t.merchant, cat);
-    }, payI ? { el, done:() => paidMsg({ name:dispName(merchant || t.merchant, t.src), amount, acct }, payI) } : { el });
+      await verifyRow(was);
+      if (payI) await settle(was, payI);   // checks the row before the edit below changes it
+      else if (!was.pair && owedOn !== (was.link === 'owed')) await putV('Log!G' + row, [[owedOn ? 'owed' : '']]);
+      await putV('Log!A' + row + ':F' + row, [[toCell(d), amount, merchant || was.merchant, cat, was.src, acct]]);
+      if (note !== was.note) await putV('Log!I' + row, [[note]]);
+      if (was.src !== 'app' && cat !== (was.cat || 'Other') && (merchant || was.merchant)) await learn(merchant || was.merchant, cat);
+    }, payI ? { el, done:() => paidMsg({ name:dispName(merchant || was.merchant, was.src), amount, acct }, payI) }
+      : { el, local:() => {
+          const t = S.tx.find(x => x.row === row && x.merchant === was.merchant) || was; const dt = parseDT(toCell(d)); if (dt) t.dt = dt;
+          Object.assign(t, { amount, merchant:merchant || t.merchant, cat, acct, note });
+          if (!t.pair) t.link = owedOn ? 'owed' : (t.link === 'owed' ? '' : t.link);
+          t.name = dispName(t.merchant, t.src); pairUp();
+        } });
   }
   if (a === 'del-tx') {
     const t = S.tx.find(x => x.row === +el.dataset.r); if (!t) return;
@@ -1603,7 +1665,7 @@ document.addEventListener('click', ev => {
     // keep the whole row so Undo can put it back (it returns at the end of the Log; dates keep the order)
     const vals = [toCell(t.dt.local), t.amount, t.merchant, t.cat, t.src, t.acct, t.link, t.loc ? locStr(t.loc) : '', t.note];
     return guard('Deleting', async () => { await verifyRow(t); await delRow(t.row); },
-      { el, done:'Deleted ' + (t.name || 'purchase') + ' −' + fmt(t.amount), undo:() => addV('Log!A:I', [vals]) });
+      { el, local:() => { S.tx = S.tx.filter(x => !(x.row === t.row && x.merchant === t.merchant)); }, done:'Deleted ' + (t.name || 'purchase') + ' −' + fmt(t.amount), undo:() => addV('Log!A:I', [vals]) });
   }
 });
 document.addEventListener('input', ev => {

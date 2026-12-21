@@ -31,7 +31,7 @@ function doPost(e) {
   const out = function (o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); };
   try {
     const d = JSON.parse(e.postData.contents);
-    const fns = { apiGet: apiGet, apiPut: apiPut, apiAdd: apiAdd, apiClear: apiClear, apiDeleteRow: apiDeleteRow, apiLocate: apiLocate };
+    const fns = { apiGet: apiGet, apiPut: apiPut, apiAdd: apiAdd, apiClear: apiClear, apiDeleteRow: apiDeleteRow, apiLocate: apiLocate, apiBatch: apiBatch };
     if (!fns[d.fn]) throw new Error('Unknown call');
     return out({ ok: true, result: fns[d.fn].apply(null, [d.k].concat(d.args || [])) });
   } catch (err) {
@@ -88,6 +88,57 @@ function apiDeleteRow(k, sheet, row) {
   chk_(k);
   if (row < 2) throw new Error('Bad row');
   ss_().getSheetByName(sheet).deleteRow(row);
+  return true;
+}
+
+// ---------- one trip for a whole save ----------
+// The app sends every check and write of one save together, so a save is one call (1–3 s) instead of four or five.
+// Ops: {op:'check', range, text:{col:value}, num:{col:value}} · {op:'put', range, values} · {op:'add', range, values}
+//      {op:'clear', ranges} · {op:'del', sheet, row} · {op:'rule', key, cat} (cat null = forget the rule)
+// Every check runs first: if a row no longer holds what the app saw, nothing is written.
+// The lock makes saves from the app and the SMS script wait for each other instead of colliding.
+const CHANGED_ = 'The Sheet changed — refreshed, try again';
+function num_(v) { const n = parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')); return isNaN(n) ? 0 : n; }
+function apiBatch(k, ops) {
+  chk_(k);
+  if (!Array.isArray(ops)) throw new Error('Bad batch');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const s = ss_();
+    ops.forEach(function (o) {
+      if (o.op !== 'check') return;
+      const x = s.getRange(o.range).getDisplayValues()[0] || [];
+      Object.keys(o.text || {}).forEach(function (c) { if (String(x[c] || '') !== o.text[c]) throw new Error(CHANGED_); });
+      Object.keys(o.num || {}).forEach(function (c) { if (Math.abs(num_(x[c]) - o.num[c]) > 0.0005) throw new Error(CHANGED_); });
+    });
+    return ops.map(function (o) {
+      if (o.op === 'check') return null;
+      if (o.op === 'put') { s.getRange(o.range).setValues(o.values.map(function (row) { return row.map(cell_); })); return true; }
+      if (o.op === 'add') {
+        const sh = s.getSheetByName(o.range.split('!')[0]);
+        o.values.forEach(function (row) { sh.appendRow(row.map(cell_)); });
+        return sh.getLastRow();
+      }
+      if (o.op === 'clear') { o.ranges.forEach(function (r) { s.getRange(r).clearContent(); }); return true; }
+      if (o.op === 'del') { if (!(o.row >= 2)) throw new Error('Bad row'); s.getSheetByName(o.sheet).deleteRow(o.row); return true; }
+      if (o.op === 'rule') return rule_(s, String(o.key || '').toLowerCase(), o.cat);
+      throw new Error('Unknown op: ' + o.op);
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+// Rules: A keyword · B category. A new rule goes on top (the SMS script reads them in order).
+function rule_(s, key, cat) {
+  if (!key) throw new Error('Bad rule');
+  const sh = s.getSheetByName('Rules'), n = sh.getLastRow() - 1;
+  const keys = n > 0 ? sh.getRange(2, 1, n, 1).getValues() : [];
+  let i = -1;
+  for (let j = 0; j < keys.length; j++) if (String(keys[j][0]).trim().toLowerCase() === key) { i = j; break; }
+  if (cat === null || cat === undefined) { if (i >= 0) sh.deleteRow(i + 2); return true; }
+  if (i >= 0) { sh.getRange(i + 2, 2).setValue(cat); return true; }
+  if (n > 0) { sh.insertRowBefore(2); sh.getRange(2, 1, 1, 2).setValues([[key, cat]]); } else sh.appendRow([key, cat]);
   return true;
 }
 
